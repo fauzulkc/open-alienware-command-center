@@ -3,6 +3,8 @@
 //! - [`reader`]: discovery once, then snapshots with checked values and the fault rules.
 //! - [`health`]: battery wear, disk wear, crash and hardware-error events.
 //! - [`drift`]: Dell's services against the owner's rules.
+//! - [`linux`] and [`sysfs`]: the Linux side: the alienware-wmi driver as a [`machine::Machine`], and
+//!   hwmon, cpufreq, RAPL, power_supply, NVMe and the journal for readings, clocks, power and health.
 //!
 //! Writes: only thermal-mode switches, through `control::set_profile` and its gates. Nothing here changes a
 //! service.
@@ -17,11 +19,14 @@ pub mod health;
 pub mod linux;
 pub mod machine;
 pub mod machines;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod nvml;
 pub mod proto;
 pub mod reader;
 pub mod replay;
 #[cfg(windows)]
 pub mod power;
+pub mod sysfs;
 #[cfg(windows)]
 pub mod wmi;
 

@@ -1,5 +1,9 @@
 //! Health: battery wear, disk wear, and crash / hardware-error events (parity rows 29 and 35). Read-only.
 //! Each part says when it couldn't be read and why, instead of guessing.
+//!
+//! Windows: WMI (battery, `MSFT_StorageReliabilityCounter`) and the System event log. Linux
+//! ([`read`] there): `/sys/class/power_supply`, the NVMe SMART log and the systemd journal
+//! (`crate::sysfs::{battery, nvme, journal}`).
 
 use serde::Serialize;
 
@@ -40,6 +44,10 @@ pub struct Events {
     pub crashes: u64,
     /// Power lost or the machine stopped without shutting down (Kernel-Power 41).
     pub unexpected_shutdowns: u64,
+    /// Where the counts come from: "" for Windows' System log, "linux" for the systemd journal (the
+    /// findings then name Linux's terms: kernel crashes rather than blue screens).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub system: String,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -57,11 +65,13 @@ pub struct Health {
 pub fn findings(h: &Health) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(e) = &h.events {
+        let linux = e.system == "linux";
         if e.crashes > 0 {
-            out.push(format!("{} blue screen(s) in the last {} days.", e.crashes, e.days));
+            out.push(if linux { format!("{} kernel crash(es) (oops, lockup or panic) in the last {} days.", e.crashes, e.days) } else { format!("{} blue screen(s) in the last {} days.", e.crashes, e.days) });
         }
         if e.hardware_errors > 0 {
-            out.push(format!("{} hardware error report(s) (WHEA) in the last {} days: CPU, memory or PCIe errors the hardware corrected or reported.", e.hardware_errors, e.days));
+            let source = if linux { "machine check, PCIe AER or EDAC" } else { "WHEA" };
+            out.push(format!("{} hardware error report(s) ({source}) in the last {} days: CPU, memory or PCIe errors the hardware corrected or reported.", e.hardware_errors, e.days));
         }
         if e.unexpected_shutdowns > 0 {
             out.push(format!("{} unexpected shutdown(s) in the last {} days (power lost, or the machine stopped responding).", e.unexpected_shutdowns, e.days));
@@ -123,6 +133,34 @@ pub fn read(days: u32) -> Health {
     h
 }
 
+/// Linux: the battery from `/sys/class/power_supply`, NVMe drives (temperature for everyone, wear with
+/// root), and the systemd journal's last `days` days.
+#[cfg(target_os = "linux")]
+pub fn read(days: u32) -> Health {
+    read_linux(std::path::Path::new("/"), days, &crate::sysfs::nvme::read_smart, &crate::sysfs::journal::read)
+}
+
+/// [`read`] under any root, with the SMART and journal readers handed in (tests: a fixture tree and fakes).
+pub fn read_linux(root: &std::path::Path, days: u32, smart: &dyn Fn(&str) -> Result<Vec<u8>, String>, journal: &dyn Fn(u32) -> Result<Events, String>) -> Health {
+    let mut h = Health::default();
+    match crate::sysfs::battery::wear(root) {
+        Ok(b) => h.battery = Some(b),
+        Err(e) => h.unavailable.push(format!("battery: {e}")),
+    }
+    let (disks, missing) = crate::sysfs::nvme::disks(root, smart);
+    if disks.is_empty() {
+        h.unavailable.push("disk wear: no NVMe drive found".into());
+    }
+    h.disks = disks;
+    h.unavailable.extend(missing);
+    match journal(days) {
+        Ok(e) => h.events = Some(e),
+        Err(e) => h.unavailable.push(format!("events: {e}")),
+    }
+    h.findings = findings(&h);
+    h
+}
+
 /// Counts events in the System log over the last `days` days.
 #[cfg(windows)]
 fn events(days: u32) -> anyhow::Result<Events> {
@@ -156,6 +194,7 @@ fn events(days: u32) -> anyhow::Result<Events> {
         hardware_errors: count(format!("*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and {since}]]"))?,
         crashes: count(format!("*[System[Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and (EventID=1001) and {since}]]"))?,
         unexpected_shutdowns: count(format!("*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=41) and {since}]]"))?,
+        system: String::new(),
     })
 }
 
@@ -181,7 +220,7 @@ mod tests {
                 Disk { name: "Samsung PM9A1".into(), wear_pct: Some(0), temp_c: Some(60), read_errors: None, power_on_hours: None },
                 Disk { name: "Old SSD".into(), wear_pct: Some(91), temp_c: None, read_errors: Some(3), power_on_hours: Some(27_621) },
             ],
-            events: Some(Events { days: 30, hardware_errors: 2, crashes: 1, unexpected_shutdowns: 0 }),
+            events: Some(Events { days: 30, hardware_errors: 2, crashes: 1, unexpected_shutdowns: 0, system: String::new() }),
             ..Default::default()
         };
         let f = findings(&h);
@@ -190,5 +229,19 @@ mod tests {
         assert!(f.iter().any(|x| x.contains("Old SSD has used 91%")));
         assert!(f.iter().any(|x| x.contains("39% less")));
         assert!(!f.iter().any(|x| x.contains("Samsung")));
+    }
+
+    #[test]
+    fn linux_health_from_the_x17_tree() {
+        use crate::sysfs::tree::{fixtures, Tree};
+        let t = Tree::from_text(fixtures::X17_R2);
+        let h = read_linux(t.root(), 30, &|_| Err("needs root (sudo cockpit health)".into()), &|days| Ok(Events { days, hardware_errors: 1, crashes: 2, unexpected_shutdowns: 3, system: "linux".into() }));
+        assert_eq!(h.battery.as_ref().map(|b| b.wear_pct), Some(40.0));
+        assert_eq!(h.disks.len(), 1);
+        assert_eq!(h.unavailable, vec!["disk wear (PM9A1 NVMe Samsung 1024GB): needs root (sudo cockpit health)".to_string()]);
+        assert!(h.findings[0].contains("2 kernel crash(es)") && !h.findings.iter().any(|f| f.contains("blue screen") || f.contains("WHEA")), "{:?}", h.findings);
+        assert!(h.findings.iter().any(|f| f.contains("machine check, PCIe AER or EDAC")));
+        let none = read_linux(Tree::new().root(), 30, &|_| Err("x".into()), &|_| Err("journalctl: not found".into()));
+        assert!(none.battery.is_none() && none.unavailable.len() == 3, "{:?}", none.unavailable);
     }
 }

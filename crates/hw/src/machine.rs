@@ -46,4 +46,10 @@ pub trait Machine {
     /// Carries out an emergency rule decision (engage: every fan to full; release: each fan back to
     /// `person`'s boost, 0 for the rest). Never rate-limited; gated on the verified machine.
     fn apply_emergency(&mut self, e: Emergency, person: &BTreeMap<u8, u8>) -> Vec<String>;
+
+    /// What this backend can't do here and why, and how it maps things (Linux: "thermal modes aren't
+    /// supported on this kernel", "CPU temperature from coretemp"). Empty when there's nothing to say.
+    fn support_notes(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
