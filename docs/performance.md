@@ -124,11 +124,48 @@ does less without the ghost layer.
 - Memory: the web view's ~430 MB working set across six processes is most of the total; a covered (not minimised)
   window could get the same low memory target after a minute unfocused.
 
+## Linux (2026-11-28)
+
+The same budget holds on Linux. The laptop doesn't run Linux yet, so these numbers come from the build
+container: Ubuntu 24.04, the .deb installed, Xvfb at 1920 x 1080, demo data, `scripts/perf-linux-container.sh`
+(resident set and CPU from `/proc`, 15 s after 25 s settling). The container has no GPU, so WebKitGTK renders
+in software (llvmpipe): the web view's figures are worse than on any GPU and are an upper bound, not the
+laptop's.
+
+The first run was far over budget, for two reasons:
+
+1. **WebKitGTK's DMA-BUF renderer** cost about 2.9 cores in software. Turning on reduced motion changed nothing
+   (the animations weren't the cost); turning the renderer off (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) took the
+   web process from ~290 % to ~60 % of a core and from ~530 to ~200 MB. The same renderer is known to show a
+   blank window with NVIDIA's proprietary driver. So the app turns it off when there's no GPU render node or
+   when `nvidia_drm` is loaded, and keeps WebKit's default with a Mesa GPU (`app/src-tauri/src/webview.rs`).
+2. **Tray only still ran WebKit.** The window was made at start and closed, which left WebKit's network
+   process and the toolkit's state behind. On Linux the window is now made only when it's shown
+   (`create: false` in `tauri.linux.conf.json`), so a sign-in start never starts WebKit.
+
+| State | Before | After | Budget |
+|---|---|---|---|
+| Window open, Cockpit in front: RAM (all processes) | 758 MB | 396 MB | ≤ 300 MB |
+| Window open, Cockpit in front: CPU | ~318 % of a core | ~70 % | ≤ 15 % |
+| Tray only: RAM | 194 MB | 56 MB | ≤ 60 MB |
+| Tray only: CPU | 1.5 % | 1.4 % | ≤ 1 % idle |
+| Disk: `alien-cockpit` / `cockpit` | 22.9 MB / 7.8 MB | 15 MB / 5.5 MB (stripped) | app ≤ 20 MB |
+
+After the fixes, window open, by process: `alien-cockpit` 142 MB, 10 %; WebKitWebProcess 207 MB, 60 %;
+WebKitNetworkProcess 47 MB, 0 %. Tray only: `alien-cockpit` 56 MB, 1.4 %.
+
+Tray only is within budget (its CPU is the 1.6 s reading loop, as on Windows). The open window is still over in
+software rendering; whether it is on the laptop's GPU needs a measurement there (`scripts/perf-snapshot-linux.sh`
+while the app runs). The .deb is 8 MB; the AppImage is 81 MB because it carries WebKitGTK and its libraries.
+
 ## How to measure
 
 ```powershell
 powershell -File scripts\perf-snapshot.ps1 -Seconds 15 -Label 'Cockpit in front'
 ```
+
+Linux: `scripts/perf-snapshot-linux.sh 15 'Cockpit in front'` while the app runs; `scripts/perf-linux-container.sh`
+for the container run above.
 
 Measure: the window in front on the Cockpit; behind other windows; minimised; closed to the tray; and each with
 live lighting on and off. Compare like with like (same page, same lighting, same power source).

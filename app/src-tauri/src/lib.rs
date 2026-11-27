@@ -14,6 +14,8 @@ mod platform;
 mod processes;
 mod source;
 mod visibility;
+#[cfg(target_os = "linux")]
+mod webview;
 
 // Settings, the emergency rule as the app runs it, the daily log and the AWCC readers live in cockpit-core,
 // shared with the `cockpit` command line.
@@ -553,6 +555,8 @@ fn install_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    webview::configure();
     let settings = Settings::load();
     let args: Vec<String> = std::env::args().collect();
     let restarted = elevate::after_pid(&args);
@@ -587,6 +591,12 @@ pub fn run() {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.close();
                 }
+            }
+            // Linux makes the window here (its config says `create: false`), so a sign-in start never starts
+            // WebKit's processes at all (closing a window leaves its network process running).
+            #[cfg(target_os = "linux")]
+            if !autostart::started_at_sign_in(&args) {
+                show_main(app.handle());
             }
             let handle = app.handle().clone();
             let (r, d) = (readings.clone(), demo.clone());
