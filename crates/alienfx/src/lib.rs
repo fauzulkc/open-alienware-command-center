@@ -11,6 +11,7 @@
 //! longer than its device's report length) or [`Step`] sequences; [`allowed`] re-checks any byte slice
 //! against the set of reports this crate can produce, so a writer added later can gate every send on it.
 //!
+//! [`hidraw`] finds the same devices on Linux from sysfs (their report descriptors parsed by [`hiddesc`]).
 //! The Windows-only [`probe`] module enumerates HID interfaces and reads attributes and capabilities through a
 //! query-only handle. [`device`] sends reports: every one passes [`allowed`] and is refused if it is an
 //! [`is_memory_write`]; its Windows parts are the only other `unsafe` code. [`x17`] is the x17 R2 keyboard's
@@ -22,6 +23,8 @@ pub mod allow;
 pub mod detect;
 #[allow(unsafe_code)]
 pub mod device;
+pub mod hiddesc;
+pub mod hidraw;
 pub mod report;
 pub mod v4;
 pub mod v5;
