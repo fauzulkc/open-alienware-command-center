@@ -7,7 +7,8 @@
 An open-source, lightweight replacement for Alienware Command Center's thermal side on the
 **Alienware x17 R2**. The app, **Alien Cockpit OSS**, is a small Rust + Tauri program that reads
 temperatures and fan speeds and switches the laptop's thermal modes through the same firmware
-interface Dell's app uses. It runs without Dell's background services.
+interface Dell's app uses. It runs without Dell's background services, on Windows and on Linux (through the
+kernel's own `alienware-wmi` driver; see [Linux](#linux)).
 
 ## ⚠️ Read before using
 
@@ -49,13 +50,13 @@ interface Dell's app uses. It runs without Dell's background services.
 |---|---|
 | `app/` | **Alien Cockpit OSS**: the Tauri app. UI in `app/ui` (React + TypeScript), Rust in `app/src-tauri`. |
 | `crates/oem-alienware` | The Alienware (AWCC) WMI call packing, discovery, the method and operation allow-list, decoders and fan rules. Pure code, no Windows calls; tested against a recorded capture. |
-| `crates/hw` | Firmware reader and writer over WMI, CPU power, battery and disk health, the service check. |
+| `crates/hw` | Firmware reader and writer over WMI (Windows) and the `alienware-wmi` driver's sysfs (Linux), CPU power, clocks, battery and disk health, the service check. |
 | `crates/hw-service` | An optional SYSTEM service and its owner-only named pipe. Read-only for now and not installed by the app. |
 | `crates/hw-probe` | A read-only probe that prints what the firmware exposes on your unit. |
 
 ## Build
 
-Needs Windows 10 or 11, [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 20+ and
+Windows: needs Windows 10 or 11, [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 20+ and
 the WebView2 runtime (already on Windows 11).
 
 ```
@@ -66,7 +67,15 @@ npm run dev                         # UI only, with demo data, at http://localho
 npx tauri build --no-bundle         # release exe in target/release/alien-cockpit.exe
 ```
 
-To see what your unit exposes without changing anything, run the probe from an elevated terminal:
+Linux: the build image in `packaging/linux/` (Ubuntu 24.04 with Rust, Node and Tauri's libraries) builds the
+`cockpit` command line, a `.deb` and an AppImage into `dist-linux/`:
+
+```
+docker build -t alien-cockpit-linux packaging/linux
+docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist-linux:/out" alien-cockpit-linux bash /src/packaging/linux/build.sh
+```
+
+To see what your unit exposes without changing anything, run the probe from an elevated terminal (Windows):
 
 ```
 cargo run -p wiregent-hw-probe -- machine
@@ -90,9 +99,11 @@ cockpit fans
 cockpit fan boost cpu 60                    # a fan id (0x32), cpu, gpu or all; 0 to 100
 cockpit fan reset                           # every fan back on the firmware's own curve
 cockpit guard --trigger 95                  # the emergency fan rule; fans go back on Ctrl+C or after --count N
-cockpit health                              # battery and disk wear, crashes (Windows only)
-cockpit drift                               # Dell's services against your rules (Windows only)
-cockpit lighting probe                      # read-only, also `lighting show` (Windows only)
+cockpit health                              # battery and disk wear, crashes and hardware errors
+cockpit clocks                              # every core's clock, the NVIDIA GPU, where the power goes
+cockpit drift                               # Dell's services against your rules (none on Linux)
+cockpit lighting probe                      # the lighting devices, read-only; `lighting show`: AWCC's look (Windows)
+cockpit udev-rules                          # Linux: the udev rule for access without root
 cockpit log days                            # also `log read 2026-11-09` and `log cleanup`
 cockpit settings get emergencyC
 cockpit settings set emergencyC=90          # checked like the app's Settings page
@@ -105,6 +116,34 @@ an administrator terminal; on Linux the `alienware-wmi` driver), `service`, `dir
 `--config-dir DIR` uses another folder for settings and logs. Exit codes: 0 ok, 1 error, 2 refused by a
 safety gate or not supported on this system. A running app picks up settings changed here when it
 restarts.
+
+## Linux
+
+The same app and command line, on the kernel's own drivers; [docs/linux-parity.md](docs/linux-parity.md) lists
+every feature and how far each one is.
+
+- **Readings** need no root: temperatures and fans from `alienware-wmi`'s hwmon (Linux 6.15 or later for the
+  AWCC fan readings), the CPU package from `coretemp` / `k10temp` when the driver has none, the NVIDIA GPU
+  through NVML (only while it is awake: asking wakes it), clocks from cpufreq, the battery from
+  `/sys/class/power_supply`.
+- **Thermal modes** go through the driver's platform profile, **fan boost** through its `fanN_boost` files,
+  with the same gates as on Windows. A kernel without them says "not supported on this kernel". G-Mode: the
+  driver gives the x17 no G-Mode, so `performance` is Full Speed; booting with `alienware_wmi.force_gmode=1`
+  makes `performance` G-Mode, and Alien Cockpit reads that back. It never sets it.
+- **Access without root**: install the udev rule (the `.deb` does; `cockpit udev-rules` prints it). It gives
+  the signed-in user the two lighting devices, and the `alien-cockpit` group the thermal profile and fan boost:
+  `sudo usermod -aG alien-cockpit "$USER"`, then sign in again.
+- **Key presses** (the boost key, the reactive glow and the key-press effects) are read from `/dev/input`,
+  read-only and never grabbed; that needs the `input` group, which is your choice to join.
+- **CPU power** comes from the RAPL counters, which Linux keeps to root (a side channel, CVE-2020-8694); the
+  udev rule has an opt-in line for them, off by default.
+- **Disk wear** reads the NVMe SMART log, which needs root (`sudo cockpit health`); temperatures don't.
+- **The screen mirror** reads X11 directly; on Wayland it asks for the screen once through the ScreenCast
+  portal (PipeWire). **Mouse paint** follows the X11 pointer; Wayland keeps the pointer private, so there it
+  follows mouse and touchpad motion (approximate, no screen colour; the `input` group).
+- **Files** follow XDG: settings in `~/.config/alien-cockpit/`, the daily log in `~/.local/state/alien-cockpit/`.
+- Dell's services, AWCC's database and its game library don't exist on Linux; the commands that read them say
+  so.
 
 ## Status
 

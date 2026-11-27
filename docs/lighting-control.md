@@ -90,7 +90,7 @@ warm and peak `#RRGGBB`. Refusals come back as an error string.
 The reactive glow has no command of its own: `lighting_set` with `reactive.on` starts it (custom, static, lit)
 and with it off stops it.
 
-## CLI (`cockpit lighting …`, Windows only for writes; Linux: exit 2)
+## CLI (`cockpit lighting …`: Windows through its HID driver, Linux through hidraw)
 `show` (existing) · `status` · `color <#RRGGBB>` · `group <name> <#RRGGBB>` · `key <id|name> <#RRGGBB>` ·
 `brightness <0-100>` · `off` · `on` · `effect <static|breathing|wave|…> [--tempo N] [--color2 #..]` ·
 `restore-awcc` · `import-awcc` · `mode awcc|custom`. Each change saves the same settings the app uses.
@@ -98,8 +98,11 @@ and with it off stops it.
 never changed; `reactive.on` is not needed): key presses read with Raw Input in that process, Ctrl+C or N seconds
 stops it and writes the static colours back. Refused (exit 2) unless the mode is custom, the effect static and
 the keyboard lit. `--dry-run` simulates typing (8 keys a second for 60 % of the time, then idle) on a fake
-keyboard and prints the reports each second; it runs anywhere and sends nothing. Linux without `--dry-run`:
-exit 2.
+keyboard and prints the reports each second; it runs anywhere and sends nothing. On Linux the same commands
+write through `/dev/hidrawN` (the udev rule in `packaging/linux/` gives the signed-in user the two devices) and
+read key presses from the input devices, read-only and never grabbed (the `input` group); there is no AWCC, so
+`restore-awcc` only sets the mode back to awcc (nothing written) and `import-awcc` is refused. See
+[linux-parity.md](linux-parity.md).
 
 ## Behaviour
 - Every report passes `alienfx::allowed`; `is_memory_write` reports are never sent by this feature.
