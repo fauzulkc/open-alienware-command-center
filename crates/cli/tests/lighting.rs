@@ -290,10 +290,12 @@ fn a_failed_write_is_exit_1_and_awcc_is_resumed() {
     assert!(io.keyboard.calls().is_empty());
 }
 
-/// Without a test's devices, writes need Windows: on Linux every change is exit 2 and saves nothing.
-#[cfg(not(windows))]
+/// Linux without a test's devices: there's no AWCC, so handing lighting back only sets the mode (nothing is
+/// written, no device is opened) and importing AWCC's look is refused. Writes themselves aren't run here: they
+/// would reach a real keyboard on a real x17 (the fake keyboard covers them on every system).
+#[cfg(target_os = "linux")]
 #[test]
-fn writes_are_windows_only() {
+fn linux_has_no_awcc_to_restore_or_import() {
     let d = tempfile::tempdir().unwrap();
     let run = |rest: &[&str]| {
         let mut a = vec!["cockpit".to_string(), "--config-dir".into(), d.path().to_string_lossy().into_owned(), "lighting".into()];
@@ -302,14 +304,21 @@ fn writes_are_windows_only() {
         let code = cockpit_cli::run_with(a, &mut out, &mut FakeClock::default(), None);
         (code, String::from_utf8(out).unwrap())
     };
-    for cmd in [&["color", "#FF0000"][..], &["mode", "custom"], &["off"], &["restore-awcc"], &["import-awcc"], &["restore-awcc", "--dry-run"]] {
-        let (code, t) = run(cmd);
-        assert_eq!(code, 2, "{cmd:?}: {t}");
-        assert!(t.contains("Windows only"), "{t}");
-    }
+    let (code, t) = run(&["import-awcc"]);
+    assert_eq!(code, 2, "{t}");
+    assert!(t.contains("AWCC doesn't run on Linux"), "{t}");
     assert!(!d.path().join("settings.json").exists(), "nothing saved");
+    let (code, t) = run(&["restore-awcc", "--dry-run"]);
+    assert_eq!(code, 0, "{t}");
+    assert!(!d.path().join("settings.json").exists(), "a dry run saves nothing");
+    let (code, t) = run(&["restore-awcc"]);
+    assert_eq!(code, 0, "{t}");
+    assert!(t.contains("no AWCC") && t.contains("writes nothing more"), "{t}");
+    assert_eq!(lighting(d.path()).mode, Mode::Awcc);
     assert_eq!(run(&["color", "#FF0000", "--dry-run"]).0, 0, "a dry run writes nothing, so it runs anywhere");
     assert_eq!(run(&["status"]).0, 0);
+    assert_eq!(run(&["probe"]).0, 0, "read-only: sysfs only");
+    assert_eq!(run(&["show"]).0, 0);
 }
 
 /// `lighting reactive --dry-run`: scripted typing on a fake keyboard inside the command; nothing saved, nothing
@@ -336,7 +345,6 @@ fn reactive_dry_run_prints_report_counts() {
 
 /// The foreground run on the fake keyboard: the full frame with AWCC paused, nothing more without key
 /// presses (a test's devices get no key listener), the static colours back after --seconds, AWCC resumed.
-#[cfg(windows)]
 #[test]
 fn reactive_runs_and_restores_on_the_fake_keyboard() {
     let d = tempfile::tempdir().unwrap();
@@ -376,13 +384,3 @@ fn reactive_runs_and_restores_on_the_fake_keyboard() {
     assert_eq!((io3.pauser.paused(), io3.pauser.resumed()), (1, 1));
 }
 
-/// On Linux the glow can't read keys or write the keyboard: exit 2, with the reason.
-#[cfg(not(windows))]
-#[test]
-fn reactive_is_windows_only() {
-    let d = tempfile::tempdir().unwrap();
-    custom_settings(d.path());
-    let (code, t) = cockpit(d.path(), &fake(), false, &["reactive", "--seconds", "1"]);
-    assert_eq!(code, 2, "{t}");
-    assert!(t.contains("Windows only") && t.contains("Raw Input"), "{t}");
-}
