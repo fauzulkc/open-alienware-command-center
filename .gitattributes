@@ -1,0 +1,7 @@
+# Files that run or are read as they are on Linux (scripts in the build container, udev and tmpfiles entries,
+# the sysfs fixture trees) keep LF line endings on every checkout, Windows included.
+*.sh text eol=lf
+*.rules text eol=lf
+*.conf text eol=lf
+*.tree text eol=lf
+Dockerfile text eol=lf
