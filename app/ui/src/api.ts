@@ -10,7 +10,10 @@ export interface Fan { id: number; sensor: number | null; rpm: number | null; ma
 export interface Alert { kind: string; fan?: number; rpm?: number; name?: string; sensor?: number; peak_c?: number }
 export interface Snapshot { t_ms: number; sensors: Sensor[]; fans: Fan[]; profile: number | null; profile_name: string | null; alerts: Alert[] }
 export interface Power { cpuPackageW: number | null; cpuCoresW: number | null; cpuPerformancePct: number | null }
-export interface Status { source: Source | null; snapshot: Snapshot | null; lists: { profiles: string[]; fans: string[]; sensors: string[] } | null; power: Power | null; error: string | null; ageMs: number | null; energySaver?: boolean | null; elevated?: boolean }
+/** The app runs on Linux (WebKitGTK's user agent says so); words and controls that are Windows' change. */
+export const onLinux = typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+
+export interface Status { source: Source | null; snapshot: Snapshot | null; lists: { profiles: string[]; fans: string[]; sensors: string[] } | null; power: Power | null; error: string | null; ageMs: number | null; energySaver?: boolean | null; elevated?: boolean; platform?: 'windows' | 'linux' }
 export interface Proc { name: string; value: number; count: number }
 export interface Top { cpu: Proc[]; ram: Proc[]; gpu: Proc[]; disk: Proc[] }
 export interface Point { t: number; at: number; cpu_c: number | null; gpu_c: number | null; cpu_w: number | null; fans: (number | null)[]; profile: string | null; ram_gb: number; cpu_pct: number; gpu_pct: number | null; net_kbps: number | null; top: Top }

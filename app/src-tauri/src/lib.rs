@@ -10,6 +10,7 @@ mod elevate;
 mod glow;
 mod live;
 mod lights;
+mod platform;
 mod processes;
 mod source;
 mod visibility;
@@ -18,7 +19,9 @@ mod visibility;
 // shared with the `cockpit` command line.
 use cockpit_core::daylight::{self, DaylightSettings};
 use cockpit_core::lightctl::{self, LightAction, LightingSettings, LightingStatus, Mode, PowerEvent};
-use cockpit_core::{emergency_step, games, hottest, lighting, log, record_switch, route_for, Modes, Raised, EMERGENCY_HOLD};
+#[cfg(windows)]
+use cockpit_core::lighting;
+use cockpit_core::{emergency_step, games, hottest, log, record_switch, Modes, Raised, EMERGENCY_HOLD};
 pub use cockpit_core::{Effects, Settings, PROFILES};
 
 use serde_json::{json, Value};
@@ -33,12 +36,7 @@ use tauri_plugin_notification::NotificationExt;
 /// Carries out an emergency decision in direct mode and says so (always, whatever the notification
 /// setting: this is the one message that must reach the person).
 fn run_emergency(app: &AppHandle, e: wiregent_oem_alienware::rules::Emergency, person: &std::collections::BTreeMap<u8, u8>, hot: Option<i32>, release_c: i32) {
-    let errors = (|| -> Result<Vec<String>, String> {
-        let fw = wiregent_hw::wmi::Awcc::open().map_err(|e| format!("{e:#}"))?;
-        let d = wiregent_oem_alienware::Discovery::run(|c| wiregent_hw::Firmware::read(&fw, c).ok()).map_err(|e| e.to_string())?;
-        Ok(wiregent_hw::control::apply_emergency(&fw, &d, e, person, wiregent_hw::control::this_machine_verified()))
-    })()
-    .unwrap_or_else(|e| vec![e]);
+    let errors = platform::direct_emergency(e, person);
     let text = cockpit_core::readout::emergency_text(e, hot, release_c, &errors);
     let _ = app.notification().builder().title("Alien Cockpit OSS: emergency fan rule").body(&text).show();
 }
@@ -55,16 +53,21 @@ pub struct App {
     /// The keyboard's lighting interface was found (by the last probe).
     keyboard_found: Arc<AtomicBool>,
     /// CPU and GPU clocks, made on the first `clocks` call (a page that shows them is open).
-    #[cfg(windows)]
-    clocks: Arc<Mutex<Option<wiregent_hw::clocks::win::ClockReader>>>,
+    #[cfg(any(windows, target_os = "linux"))]
+    clocks: Arc<Mutex<Option<ClockReader>>>,
 }
+
+#[cfg(windows)]
+type ClockReader = wiregent_hw::clocks::win::ClockReader;
+#[cfg(target_os = "linux")]
+type ClockReader = wiregent_hw::clocks::linux::ClockReader;
 
 // Commands the window polls run off the main thread (async): a sync command runs on the thread that also
 // moves, minimizes and maximizes the window, so a slow one makes the title bar lag.
 #[tauri::command]
 async fn status(app: State<'_, App>) -> Result<Value, String> {
     let st = app.readings.lock().unwrap();
-    Ok(json!({ "source": st.source, "snapshot": st.snapshot, "lists": st.lists, "power": st.power, "error": st.error, "ageMs": st.updated.map(|u| u.elapsed().as_millis() as u64), "energySaver": energy_saver(), "elevated": elevate::is_elevated() }))
+    Ok(json!({ "source": st.source, "snapshot": st.snapshot, "lists": st.lists, "power": st.power, "error": st.error, "ageMs": st.updated.map(|u| u.elapsed().as_millis() as u64), "energySaver": energy_saver(), "elevated": elevate::is_elevated(), "platform": platform::NAME }))
 }
 
 /// CPU and GPU clocks now, like CPU-Z and GPU-Z. Only the Cockpit and Performance pages ask, about once a
@@ -72,21 +75,21 @@ async fn status(app: State<'_, App>) -> Result<Value, String> {
 /// tray.
 #[tauri::command]
 async fn clocks(app: State<'_, App>, gpu: bool) -> Result<Value, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         let c = app.clocks.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let mut g = c.lock().unwrap_or_else(|e| e.into_inner());
-            let r = g.get_or_insert_with(wiregent_hw::clocks::win::ClockReader::new);
+            let r = g.get_or_insert_with(ClockReader::new);
             serde_json::to_value(r.read(gpu)).unwrap_or_default()
         })
         .await
         .map_err(|e| e.to_string())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (app, gpu);
-        Ok(serde_json::to_value(wiregent_hw::clocks::Clocks { cpu_error: Some("clocks are read on Windows only".into()), ..Default::default() }).unwrap_or_default())
+        Ok(serde_json::to_value(wiregent_hw::clocks::Clocks { cpu_error: Some("clocks are read on Windows and Linux only".into()), ..Default::default() }).unwrap_or_default())
     }
 }
 
@@ -143,9 +146,15 @@ async fn health(app: State<'_, App>) -> Result<Value, String> {
 
 #[tauri::command]
 async fn drift() -> Result<Value, String> {
+    if cfg!(not(windows)) {
+        return Ok(json!({ "ok": true, "drift": [], "note": "Dell's services are Windows programs; there are none on this system, so there is nothing to check." }));
+    }
     tauri::async_runtime::spawn_blocking(|| {
-        use wiregent_hw::drift::{check, live, Rules};
-        let d = check(&Rules::builtin(), &live());
+        use wiregent_hw::drift::{check, Rules};
+        #[cfg(windows)]
+        let d = check(&Rules::builtin(), &wiregent_hw::drift::live());
+        #[cfg(not(windows))]
+        let d = check(&Rules::builtin(), &[]);
         json!({ "ok": d.iter().all(|x| x.severity == "info"), "drift": d })
     })
     .await
@@ -154,10 +163,13 @@ async fn drift() -> Result<Value, String> {
 
 #[tauri::command]
 async fn lighting() -> Value {
+    #[cfg(windows)]
     match lighting::read(&lighting::awcc_db()) {
         Ok(devices) => json!({ "devices": devices }),
         Err(e) => json!({ "devices": [], "error": format!("{e:#}") }),
     }
+    #[cfg(not(windows))]
+    json!({ "devices": [], "note": lightctl::NO_AWCC })
 }
 
 #[tauri::command]
@@ -270,7 +282,15 @@ const DAYLIGHT_TICK_S: u64 = 30;
 
 #[tauri::command]
 async fn game_library() -> Value {
-    serde_json::to_value(games::read()).unwrap_or_default()
+    #[cfg(windows)]
+    {
+        serde_json::to_value(games::read()).unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = games::parse;
+        json!([])
+    }
 }
 
 #[tauri::command]
@@ -296,15 +316,16 @@ async fn settings_set(app: State<'_, App>, mut settings: Settings) -> Result<Set
 
 /// Whether a mode switch could go through right now, and how.
 fn mode_route() -> Result<&'static str, String> {
-    route_for(wiregent_hw::client::service_present(), wiregent_hw::is_admin())
+    platform::mode_route()
 }
 
 /// Switches the thermal mode: through the service's single writer, or directly when this app is elevated.
 /// Remembers the mode G-Mode was switched on from, for the boost key.
 pub fn switch_mode(modes: &Mutex<Modes>, readings: &source::Shared, profile: u8) -> Result<Value, String> {
-    use wiregent_hw::control::{parse_profile, set_profile, this_machine_verified};
+    use wiregent_hw::control::parse_profile;
     let current = readings.lock().unwrap().snapshot.as_ref().and_then(|s| s["profile"].as_u64()).map(|p| p as u8);
     let change = match mode_route()? {
+        #[cfg(windows)]
         "service" => {
             use wiregent_hw::proto::{Request, Response, PIPE_NAME};
             match wiregent_hw::client::request(PIPE_NAME, &Request::SetProfile { profile: format!("0x{profile:02X}") }, wiregent_hw::client::SERVICE_IMAGE).map_err(|e| format!("{e:#}"))? {
@@ -313,14 +334,7 @@ pub fn switch_mode(modes: &Mutex<Modes>, readings: &source::Shared, profile: u8)
                 other => return Err(format!("unexpected answer: {other:?}")),
             }
         }
-        _ => {
-            let fw = wiregent_hw::wmi::Awcc::open().map_err(|e| format!("{e:#}"))?;
-            let d = wiregent_oem_alienware::Discovery::run(|c| wiregent_hw::Firmware::read(&fw, c).ok()).map_err(|e| e.to_string())?;
-            let mut m = modes.lock().unwrap();
-            let t = m.started.get_or_insert_with(Instant::now).elapsed().as_millis() as u64;
-            let r = set_profile(&fw, &d, profile, this_machine_verified(), &mut m.limit, t, &std::thread::sleep).map_err(|e| format!("{e:#}"))?;
-            serde_json::to_value(r).unwrap_or_default()
-        }
+        _ => platform::direct_set_mode(modes, profile)?,
     };
     let _ = parse_profile;
     record_switch(&mut modes.lock().unwrap(), current, profile, &change);
@@ -344,8 +358,8 @@ pub fn switch_fan_boost(modes: &Mutex<Modes>, fan: u8, level: u8) -> Result<Valu
 }
 
 fn write_fan_boost(modes: &Mutex<Modes>, fan: u8, level: u8) -> Result<Value, String> {
-    use wiregent_hw::control::{set_fan_boost, this_machine_verified};
     let change = match mode_route()? {
+        #[cfg(windows)]
         "service" => {
             use wiregent_hw::proto::{Request, Response, PIPE_NAME};
             match wiregent_hw::client::request(PIPE_NAME, &Request::SetFanBoost { fan: format!("0x{fan:02X}"), level }, wiregent_hw::client::SERVICE_IMAGE).map_err(|e| format!("{e:#}"))? {
@@ -354,13 +368,7 @@ fn write_fan_boost(modes: &Mutex<Modes>, fan: u8, level: u8) -> Result<Value, St
                 other => return Err(format!("unexpected answer: {other:?}")),
             }
         }
-        _ => {
-            let fw = wiregent_hw::wmi::Awcc::open().map_err(|e| format!("{e:#}"))?;
-            let d = wiregent_oem_alienware::Discovery::run(|c| wiregent_hw::Firmware::read(&fw, c).ok()).map_err(|e| e.to_string())?;
-            let mut m = modes.lock().unwrap();
-            let t = m.started.get_or_insert_with(Instant::now).elapsed().as_millis() as u64;
-            serde_json::to_value(set_fan_boost(&fw, &d, fan, level, this_machine_verified(), &mut m.limit, t, &std::thread::sleep).map_err(|e| format!("{e:#}"))?).unwrap_or_default()
-        }
+        _ => platform::direct_set_boost(modes, fan, level)?,
     };
     let mut m = modes.lock().unwrap();
     if level == 0 {
@@ -377,12 +385,7 @@ fn write_fan_boost(modes: &Mutex<Modes>, fan: u8, level: u8) -> Result<Value, St
 fn recover_raised(modes: &Mutex<Modes>) -> Option<String> {
     let left = Raised::load_from(&Raised::default_path())?;
     let errors: Vec<String> = if left.emergency && mode_route() == Ok("direct") {
-        (|| -> Result<Vec<String>, String> {
-            let fw = wiregent_hw::wmi::Awcc::open().map_err(|e| format!("{e:#}"))?;
-            let d = wiregent_oem_alienware::Discovery::run(|c| wiregent_hw::Firmware::read(&fw, c).ok()).map_err(|e| e.to_string())?;
-            Ok(wiregent_hw::control::reset_fans(&fw, &d))
-        })()
-        .unwrap_or_else(|e| vec![e])
+        platform::direct_reset_fans()
     } else {
         left.fans.keys().filter_map(|f| write_fan_boost(modes, *f, 0).err()).collect()
     };
@@ -406,12 +409,8 @@ async fn set_fan_boost(app: State<'_, App>, fans: Vec<String>, level: u8) -> Res
 /// fans, all of them go back: nothing would be left running to release them later.
 fn reset_boost(modes: &Mutex<Modes>) {
     if modes.lock().unwrap().emergency_active() && mode_route() == Ok("direct") {
-        if let Ok(fw) = wiregent_hw::wmi::Awcc::open() {
-            if let Ok(d) = wiregent_oem_alienware::Discovery::run(|c| wiregent_hw::Firmware::read(&fw, c).ok()) {
-                if wiregent_hw::control::reset_fans(&fw, &d).is_empty() {
-                    modes.lock().unwrap().boosted.clear();
-                }
-            }
+        if platform::direct_reset_fans().is_empty() {
+            modes.lock().unwrap().boosted.clear();
         }
         return;
     }
@@ -491,7 +490,14 @@ fn lighting_control(app: &App) -> Value {
 
 #[tauri::command]
 fn open_alienware_update() -> Result<(), String> {
-    std::process::Command::new("explorer.exe").arg(r"shell:AppsFolder\DellInc.AlienwareUpdate_htrsf667h5kn2!App").spawn().map(|_| ()).map_err(|e| e.to_string())
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe").arg(r"shell:AppsFolder\DellInc.AlienwareUpdate_htrsf667h5kn2!App").spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("On Linux, Dell's firmware updates come through fwupd: GNOME Software or KDE Discover, or `fwupdmgr update` in a terminal. Alien Cockpit never flashes a BIOS.".into())
+    }
 }
 
 /// Opens the window, creating it again if it was closed (closing frees the web view: ~230 MB measured).
@@ -513,7 +519,7 @@ fn show_main(app: &AppHandle) {
 }
 
 fn tray_line(st: &source::State) -> String {
-    let Some(s) = &st.snapshot else { return "No readings: install the hardware service".into() };
+    let Some(s) = &st.snapshot else { return if cfg!(windows) { "No readings: install the hardware service" } else { "No readings: the alienware-wmi driver has none here" }.into() };
     let mode = s["profile_name"].as_str().unwrap_or("?");
     let cpu = s["sensors"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "CPU")).and_then(|x| x["celsius"].as_i64()).map(|c| format!("CPU {c} °C")).unwrap_or_default();
     let w = st.power.as_ref().and_then(|p| p["cpuPackageW"].as_f64()).map(|w| format!(" · {w:.0} W")).unwrap_or_default();
@@ -570,7 +576,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
         .plugin(tauri_plugin_notification::init())
         .on_window_event(visibility::on_event)
-        .manage(App { readings: readings.clone(), modes: Arc::new(Mutex::new(Modes::default())), demo: demo.clone(), settings: Mutex::new(settings), health: Mutex::new(None), status_item: Mutex::new(None), light: Default::default(), keyboard_found: Default::default(), #[cfg(windows)] clocks: Default::default() })
+        .manage(App { readings: readings.clone(), modes: Arc::new(Mutex::new(Modes::default())), demo: demo.clone(), settings: Mutex::new(settings), health: Mutex::new(None), status_item: Mutex::new(None), light: Default::default(), keyboard_found: Default::default(), #[cfg(any(windows, target_os = "linux"))] clocks: Default::default() })
         .invoke_handler(tauri::generate_handler![status, history, clocks, health, drift, lighting, lighting_status, lighting_set, lighting_preview_key, lighting_restore_awcc, lighting_import_awcc, daylight_today, game_library, settings_get, settings_set, controls, set_mode, set_fan_boost, log_days, log_read, log_cleanup, open_alienware_update, restart_elevated])
         .setup(move |app| {
             if let Err(e) = install_tray(app.handle()) {
@@ -627,18 +633,18 @@ pub fn run() {
                     },
                 )
             });
-            // The boost key, where AWCC can't hear it (an admin window in front) or isn't running.
-            #[cfg(windows)]
+            // The boost key, where AWCC can't hear it (an admin window in front) or isn't running (on Linux it
+            // never runs, so the key is always this app's).
+            #[cfg(any(windows, target_os = "linux"))]
             {
                 let handle = app.handle().clone();
                 let (keys, lkeys) = (glow_keys.clone(), live_keys.clone());
                 std::thread::spawn(move || {
                     let mut debounce = boostkey::Debounce::default();
                     let h = handle.clone();
-                    let r = boostkey::win::listen(
+                    let r = boostkey::listen(
                         move || {
-                            let awcc = { let mut s = sysinfo::System::new(); s.refresh_processes(sysinfo::ProcessesToUpdate::All, true); s.processes().values().any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("AWCC.UCSubAgent.exe")) };
-                            if !boostkey::should_handle(boostkey::win::foreground_elevated(), awcc) || !debounce.accept(Instant::now()) {
+                            if !boostkey::should_handle(boostkey::foreground_elevated(), boostkey::awcc_running()) || !debounce.accept(Instant::now()) {
                                 return;
                             }
                             let app = h.state::<App>();
@@ -707,6 +713,24 @@ pub fn run() {
                     let h = handle.clone();
                     if let Err(e) = lights::win::listen(move |ev| lighting_power_event(&h, ev)) {
                         eprintln!("power notifications unavailable: {e:#}");
+                    }
+                });
+            }
+            // Linux: resume, the lid and the panel, polled from plain files every 2 s.
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let mut w = cockpit_core::powerwatch::PowerWatch::default();
+                    loop {
+                        let (boot, mono) = cockpit_core::powerwatch::clocks_ms();
+                        for ev in w.poll(std::path::Path::new("/"), boot, mono) {
+                            if ev == PowerEvent::Resume {
+                                platform::linux_resumed();
+                            }
+                            lighting_power_event(&handle, ev);
+                        }
+                        std::thread::sleep(Duration::from_secs(2));
                     }
                 });
             }
@@ -803,7 +827,7 @@ mod tests {
 
     #[test]
     fn the_tray_line_says_when_there_is_no_source() {
-        assert!(tray_line(&source::State::default()).contains("install the hardware service"));
+        assert!(tray_line(&source::State::default()).contains(if cfg!(windows) { "install the hardware service" } else { "alienware-wmi" }));
         let st = source::State { snapshot: Some(json!({ "profile_name": "Balanced", "sensors": [{ "name": "CPU", "celsius": 96 }] })), power: Some(json!({ "cpuPackageW": 24.6 })), source: Some(source::Source::Demo), ..Default::default() };
         assert_eq!(tray_line(&st), "Balanced · CPU 96 °C · 25 W (demo)");
     }

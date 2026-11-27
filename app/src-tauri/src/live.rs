@@ -84,7 +84,7 @@ pub fn run(shared: Shared, keys: std::sync::Arc<Keys>, rx: std::sync::mpsc::Rece
         // Day and night's level moves during a run (`daylight_tick` in lib.rs updates the power state): the run
         // sends it itself, between its frames, so dusk never stops the animation.
         let mut power = || lights::lock(&shared).power;
-        let r = live::run_windows(&mut SystemIo, &s, &p, prev, s.pause_awcc.then_some(&pauser as &dyn Pauser), &mut Steady(Instant::now()), Some(&mut presses), Some(&mut power), &mut stop);
+        let r = live::run_system(&mut SystemIo, &s, &p, prev, s.pause_awcc.then_some(&pauser as &dyn Pauser), &mut Steady(Instant::now()), Some(&mut presses), Some(&mut power), &mut stop);
         keys.set_listening(false);
         {
             let mut rt = lights::lock(&shared);

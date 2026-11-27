@@ -18,6 +18,12 @@ const SOURCE: Record<string, { dot: string; text: string; long: string }> = {
   demo: { dot: 'demo', text: 'Demo', long: 'Demo data: the October 7 capture, not this moment.' },
   unavailable: { dot: 'off', text: 'Windows only', long: 'No firmware readings: start Alien Cockpit as administrator or install the hardware service. Windows-side numbers still show.' },
 };
+/** Linux reads the kernel's alienware-wmi driver as any user: no administrator, no service. */
+const SOURCE_LINUX: Record<string, { dot: string; text: string; long: string }> = {
+  ...SOURCE,
+  direct: { dot: 'live', text: 'Live', long: 'Live, from the kernel\'s alienware-wmi driver (coretemp and NVML fill in what it lacks).' },
+  unavailable: { dot: 'off', text: 'No readings', long: 'No firmware readings: the alienware-wmi driver isn\'t loaded or has nothing for this laptop. System numbers still show.' },
+};
 const MODE_ORDER = ['0xA3', '0xA0', '0xA1', '0xA4', '0xA5', '0xAB'];
 
 /** The window's own controls: the native title bar is off, so the whole top strip drags the window. The window
@@ -143,12 +149,12 @@ export default function App() {
     if (settings) {
       for (const t of ['dark', 'gray', 'light'] as const) list.push({ id: `theme-${t}`, group: 'Settings', title: `Theme: ${t[0].toUpperCase()}${t.slice(1)}`, words: 'appearance colour', run: () => save({ ...settings, theme: t }) });
       list.push({ id: 'text', group: 'Settings', title: settings.effects.largeText ? 'Larger text: off' : 'Larger text: on', words: 'font size', run: () => save({ ...settings, effects: { ...settings.effects, largeText: !settings.effects.largeText } }) });
-      list.push({ id: 'notify', group: 'Settings', title: settings.notify ? 'Windows notifications: off' : 'Windows notifications: on', words: 'alerts', run: () => save({ ...settings, notify: !settings.notify }) });
+      list.push({ id: 'notify', group: 'Settings', title: settings.notify ? 'Notifications: off' : 'Notifications: on', words: 'alerts', run: () => save({ ...settings, notify: !settings.notify }) });
     }
     return list;
   }, [status, controls, settings, save]);
 
-  const src = SOURCE[status?.source ?? 'unavailable'];
+  const src = (status?.platform === 'linux' ? SOURCE_LINUX : SOURCE)[status?.source ?? 'unavailable'];
   const sensor = (n: string) => status?.snapshot?.sensors.find((x) => x.name === n)?.celsius;
   const go = (p: Page) => setPage(p);
   return (
@@ -170,7 +176,7 @@ export default function App() {
             <span className="find-t">Find anything</span><span className="mono find-k">Ctrl K</span>
           </button>
         </Tip>
-        {api.inApp && status?.source === 'unavailable' && (
+        {api.inApp && status?.source === 'unavailable' && status?.platform !== 'linux' && (
           <Tip text="The Alienware firmware only answers administrators. Restarts Alien Cockpit as administrator (one Windows prompt)."><button className="btn small-btn" onClick={() => api.restartElevated().catch((e) => setError(String(e)))}>Get live readings</button></Tip>
         )}
         <Tip text={status?.error ? `${src.long} (${status.error})` : src.long}><span className="pill"><i className={`dot ${src.dot}`} /><span className="pill-text">{src.text}</span></span></Tip>

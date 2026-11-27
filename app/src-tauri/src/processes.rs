@@ -43,6 +43,7 @@ pub fn rank(items: impl IntoIterator<Item = (String, f64)>, floor: f64) -> Vec<P
 }
 
 /// `pid_1234_luid_0x…_phys_0_eng_3_engtype_3D` → 1234
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn gpu_pid(instance: &str) -> Option<u32> {
     instance.strip_prefix("pid_")?.split('_').next()?.parse().ok()
 }

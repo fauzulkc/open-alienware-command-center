@@ -11,6 +11,10 @@ edition.workspace = true
 name = "alien_cockpit_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Linux: the screen mirror on Wayland (ScreenCast portal + PipeWire); the Linux packages turn it on.
+wayland = ["cockpit-core/wayland"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

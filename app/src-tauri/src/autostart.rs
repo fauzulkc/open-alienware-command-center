@@ -21,7 +21,24 @@ pub fn set(enable: bool) -> Result<(), String> {
     }
 }
 
+/// Linux: writes or removes `~/.config/autostart/alien-cockpit.desktop` (XDG autostart).
 #[cfg(not(windows))]
-pub fn set(_enable: bool) -> Result<(), String> {
-    Err("Starting at sign-in is Windows only.".into())
+pub fn set(enable: bool) -> Result<(), String> {
+    let dir = dirs_autostart().ok_or("no home folder to put the autostart entry in")?;
+    let file = dir.join(DESKTOP_FILE);
+    if !enable {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", file.display())),
+            _ => Ok(()),
+        };
+    }
+    // From an AppImage the program is the AppImage itself, not the copy mounted while it runs.
+    let exe = std::env::var("APPIMAGE").ok().filter(|p| !p.is_empty()).map(Ok).unwrap_or_else(|| std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::write(&file, desktop_entry(&exe)).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+#[cfg(not(windows))]
+fn dirs_autostart() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))).map(|c| c.join("autostart"))
 }
