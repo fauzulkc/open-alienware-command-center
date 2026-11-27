@@ -41,8 +41,9 @@ impl LogSettings {
     }
 }
 
+/// The daily logs: `%APPDATA%\Alien Cockpit OSS\logs` on Windows, `$XDG_STATE_HOME/alien-cockpit/logs` on Linux.
 pub fn dir() -> PathBuf {
-    dirs::config_dir().unwrap_or_default().join("Alien Cockpit OSS").join("logs")
+    crate::paths::state_dir().join("logs")
 }
 
 /// Today's local date as YYYY-MM-DD.
@@ -52,7 +53,12 @@ pub fn today() -> String {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let l = crate::localtime::now();
+        format!("{:04}-{:02}-{:02}", l.year, l.month, l.day)
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86_400).unwrap_or(0) as i64;
         civil(days)

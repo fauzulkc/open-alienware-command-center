@@ -30,6 +30,18 @@ pub fn schtasks_args(enable: bool, exe: &str, user: &str) -> Vec<String> {
     }
 }
 
+/// Linux: an XDG autostart entry (`~/.config/autostart/alien-cockpit.desktop`) that starts the app in the
+/// tray at sign-in. No elevation is involved: readings need none, and changes are allowed by the udev rule.
+/// `exe` is the program to start (an AppImage's own path when run from one: `$APPIMAGE`).
+pub fn desktop_entry(exe: &str) -> String {
+    // The desktop entry spec: a path with spaces or quotes goes in double quotes, `\` and `"` escaped.
+    let quoted = if exe.contains([' ', '"', '\\']) { format!("\"{}\"", exe.replace('\\', "\\\\").replace('"', "\\\"")) } else { exe.to_string() };
+    format!("[Desktop Entry]\nType=Application\nName=Alien Cockpit OSS\nComment=Starts Alien Cockpit OSS in the tray at sign-in\nExec={quoted} {AUTOSTART_ARG}\nIcon=alien-cockpit\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+}
+
+/// The autostart entry's file name.
+pub const DESKTOP_FILE: &str = "alien-cockpit.desktop";
+
 /// Whether this start came from the sign-in task (start in the tray, no window).
 pub fn started_at_sign_in(args: &[String]) -> bool {
     args.iter().any(|a| a == AUTOSTART_ARG)
@@ -47,6 +59,14 @@ mod tests {
         assert!(has(["/TR", r#""D:\apps\alien-cockpit.exe" --autostart"#]), "{a:?}");
         assert_eq!(a.last().map(String::as_str), Some("/F"), "replaces an older task, e.g. after the exe moved");
         assert_eq!(schtasks_args(false, "x", "y"), vec!["/Delete", "/TN", TASK_NAME, "/F"]);
+    }
+
+    #[test]
+    fn the_linux_entry_starts_the_tray_at_sign_in() {
+        let e = desktop_entry("/opt/Alien Cockpit/alien-cockpit");
+        assert!(e.starts_with("[Desktop Entry]\nType=Application\n"), "{e}");
+        assert!(e.contains("Exec=\"/opt/Alien Cockpit/alien-cockpit\" --autostart\n"), "{e}");
+        assert!(desktop_entry("/usr/bin/alien-cockpit").contains("Exec=/usr/bin/alien-cockpit --autostart\n"));
     }
 
     #[test]

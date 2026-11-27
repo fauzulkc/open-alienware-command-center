@@ -141,6 +141,26 @@ pub fn mapped_leds() -> impl Iterator<Item = u8> {
     SCANCODES.iter().map(|x| x.2).chain(Some(END)).filter(|id| x17::key(*id).is_some_and(|k| k.present))
 }
 
+/// Listens forever on this thread and calls `on_down(make, flags)` for every key-down, read-only: Raw Input on
+/// Windows (`class` names its message-only window), the input devices on Linux ([`crate::evdev`], key codes
+/// turned into the same set-1 codes). `Err` when keys can't be read here at all.
+pub fn listen_system(class: &str, on_down: impl FnMut(u16, u16) + 'static) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        win::listen(class, on_down)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = class;
+        crate::evdev::sys::listen(on_down)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (class, on_down);
+        anyhow::bail!("key presses are read on Windows and Linux only")
+    }
+}
+
 #[cfg(windows)]
 pub mod win {
     use std::cell::RefCell;

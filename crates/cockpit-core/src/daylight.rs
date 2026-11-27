@@ -259,9 +259,22 @@ pub fn place_for(d: &DaylightSettings, zone: Option<&str>, offset_s: i64) -> Pla
     Place { name: format!("UTC{:+}", offset_s as f64 / 3_600.0), lat: 0.0, lon, from: "estimate", zone: zone_s }
 }
 
-/// The place for these settings on this machine.
+/// The place for these settings on this machine. Off Windows an IANA zone has no entry in the Windows zone
+/// table, so its city comes from the tz database (`zone1970.tab`) instead of an estimate.
 pub fn place(d: &DaylightSettings) -> Place {
-    place_for(d, zone_id().as_deref(), local_offset_s())
+    place_in(d, zone_id().as_deref(), local_offset_s(), std::path::Path::new("/"))
+}
+
+/// [`place_for`], then for an IANA zone the tz database's city under `root`.
+pub fn place_in(d: &DaylightSettings, zone: Option<&str>, offset_s: i64, root: &std::path::Path) -> Place {
+    let p = place_for(d, zone, offset_s);
+    if p.from != "estimate" {
+        return p;
+    }
+    match zone.filter(|z| z.contains('/')).and_then(|z| crate::localtime::zone_place_at(root, z)) {
+        Some((name, lat, lon)) => Place { name, lat, lon, from: "zone", zone: zone.map(str::to_string) },
+        None => p,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -444,14 +457,20 @@ pub fn local_offset_s() -> i64 {
         let raw = secs(local) - secs(utc);
         (raw as f64 / 900.0).round() as i64 * 900
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let _ = days_from_civil;
+        (crate::localtime::now().offset_s as f64 / 900.0).round() as i64 * 900
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         let _ = days_from_civil;
         0
     }
 }
 
-/// Windows' time zone id ("Bangladesh Standard Time"), the key the zone table uses.
+/// The time zone: Windows' id ("W. Europe Standard Time"), the key the zone table uses; elsewhere the IANA name
+/// ("Europe/Berlin"), placed through the tz database ([`place`]).
 pub fn zone_id() -> Option<String> {
     #[cfg(windows)]
     {
@@ -464,7 +483,7 @@ pub fn zone_id() -> Option<String> {
     }
     #[cfg(not(windows))]
     {
-        None
+        crate::localtime::iana_zone(std::path::Path::new("/"))
     }
 }
 
@@ -582,7 +601,7 @@ mod tests {
         assert_eq!(zones.len(), CITIES.len(), "one city per zone");
         assert!(CITIES.iter().all(|c| c.lat.abs() <= 90.0 && c.lon.abs() <= 180.0 && c.name != "auto" && c.name != "custom"));
         // Every zone this Windows knows (when the test runs on Windows) has a city or is a UTC offset.
-        if let Some(z) = zone_id() {
+        if let Some(z) = zone_id().filter(|_| cfg!(windows)) {
             assert!(city_of_zone(&z).is_some() || z.starts_with("UTC") || z == "Dateline Standard Time" || z == "Mid-Atlantic Standard Time", "no city for {z}");
         }
     }
@@ -605,6 +624,17 @@ mod tests {
         assert!(!bad(&|d| d.night = 0), "0 turns the keyboard off at night");
         let old: crate::lightctl::LightingSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(old.daylight, DaylightSettings::default(), "older settings files: off");
+    }
+
+    #[test]
+    fn an_iana_zone_finds_its_city_in_the_tz_database() {
+        let t = wiregent_hw::sysfs::tree::Tree::from_text(wiregent_hw::sysfs::tree::fixtures::X17_R2);
+        let d = DaylightSettings::default();
+        let p = place_in(&d, Some("Europe/Berlin"), 3_600, t.root());
+        assert_eq!((p.name.as_str(), p.lat, p.lon, p.from), ("Berlin", 52.5, 13.37, "zone"));
+        assert_eq!(p.zone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(place_in(&d, Some("Mars/Olympus"), 3_600, t.root()).from, "estimate", "not in the database: the offset's estimate");
+        assert_eq!(place_in(&d, Some("W. Europe Standard Time"), 3_600, t.root()).name, "Berlin", "a Windows id still uses the zone table");
     }
 
     #[test]
