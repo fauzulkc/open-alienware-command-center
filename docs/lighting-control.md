@@ -124,12 +124,16 @@ Asked for by the owner, 2026-11-26: brighter by day, dimmer at night, following 
 season and region.
 - Settings: `{ on, day, night, place, lat, lon }`; off by default; `day` 100 %, `night` 25 % (0 turns the
   keyboard off after dusk); `place` is `auto`, a city from `CITIES`, or `custom` with `lat`/`lon`.
-- Where: `auto` takes Windows' time zone id (`GetDynamicTimeZoneInformation`) and its city from a table of every
-  Windows zone (the `UTC±n` zones have none: the longitude is then estimated from the clock's offset and the page
-  asks for a city). The region setting is not used: on the owner's laptop it says Canada while the clock is Dhaka.
-  No location service, nothing online.
+- Where: `auto` takes the time zone (Windows: `GetDynamicTimeZoneInformation`; Linux: the IANA zone behind
+  `/etc/localtime`) and its city from `CITIES`, one list for both systems: every Windows zone's own city with its
+  Windows id and IANA zone, then about 60 more of the world's cities, both hemispheres, and the far north and south
+  (Reykjavík, Tromsø, Longyearbyen, Utqiaġvik, Norilsk, Ushuaia, McMurdo). A Linux zone not in the list takes its
+  city from the tz database's `zone1970.tab`; the `UTC±n` zones have none, so the longitude is estimated from the
+  clock's offset and the page asks for a city. The region setting is not used: it is often where the laptop was
+  bought, not where it is. No location service, nothing online.
 - When: the sun's height from NOAA's solar equations; checked against published sunrise and sunset for London
-  (both solstices) and Dhaka to within 3 minutes, and the polar night and midnight sun at Tromsø.
+  (both solstices) and Singapore to within 3 minutes; every city survives both solstices, and the polar night and
+  midnight sun hold at Tromsø, Longyearbyen and McMurdo.
 - How bright: `night` below -6° (civil dusk to civil dawn), `day` from +6°, smoothstep between: about an hour
   each way in the tropics, longer further from the equator.
 - The level is `PowerState::daylight`; `level()` uses it in place of `keyboard.brightness` while day and night is

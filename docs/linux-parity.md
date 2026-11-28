@@ -29,7 +29,7 @@ after the Linux work (2026-11-28). How each part was checked is under [Verificat
 | Lighting: writes (colours, groups, keys, brightness, effects, on/off) | `HidD_*` (`HidDevice`) | `HIDIOCSFEATURE` / `HIDIOCGFEATURE` / `write` / `HIDIOCGINPUT` (`HidrawDevice`), same allow-list | done | The udev rule gives the signed-in user the two devices (uaccess). Not yet run against the real keyboard under Linux |
 | AWCC pause around writes | `NtSuspendProcess` | — | n/a | No AWCC on Linux |
 | AWCC look: show, restore, import | AWCC's `FXRepository.db` (read-only copy) | — | n/a | `show` says there is none, `restore-awcc` only hands lighting back (nothing written), `import-awcc` is refused |
-| Day and night | sun from the Windows zone's city | `localtime_r`; the IANA zone's city from `zone1970.tab` | done | |
+| Day and night | sun from the Windows zone's city | `localtime_r`; the IANA zone's city from the same list, else `zone1970.tab` | done | One city list for both systems (`daylight::CITIES`: every Windows zone's city plus about 60 more, each with its Windows id and IANA zone) |
 | Keyboard clock | `GetLocalTime` | `localtime_r` | done | |
 | Reactive glow / key-press effects | Raw Input (read-only) | evdev (read-only, never grabbed) | done | Needs the `input` group (opt-in); without it the effects run without key presses and say why |
 | Mouse trail (glow, uncover, reveal, boost, screen colour) | `GetCursorPos` + `GetPixel` | X11: `QueryPointer` + `GetImage`; Wayland: mouse and touchpad motion added up | partial | X11 done. Wayland keeps the pointer private: the trail follows motion approximately (re-aligns at the edges), has no screen colour, and needs the `input` group |
