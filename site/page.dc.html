@@ -39,13 +39,6 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 .aco-caret{animation:aco-caret 1s steps(1) infinite}
 .aco-key{transition:background-color .3s linear,color .3s linear,box-shadow .3s linear,border-color .3s linear}
 .aco-mod{transition:opacity .5s ease,transform .5s ease,background-color .5s ease,border-color .5s ease}
-.aco-rotor>.aco-spin-js{position:absolute;inset:0;transform-origin:50% 50%;will-change:transform;backface-visibility:hidden}
-.aco-spin-js>svg{display:block;width:100%;height:100%}
-.aco-blur{transition:fill 1s linear}
-.aco-btn{min-height:40px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:500;transition:background-color .2s,border-color .2s,color .2s}
-.aco-btn:hover{border-color:oklch(0.6 0.005 80)}
-.aco-ev{animation:aco-in .35s ease-out}
-@keyframes aco-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .aco-navlinks a{white-space:nowrap}
 @media (max-width: 720px){
 .aco-navlinks{order:3;flex:1 1 100%!important;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:0 4px;-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
@@ -55,7 +48,6 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 .aco-scrollrow>*{flex:none;white-space:nowrap}
 .aco-snap{flex-wrap:nowrap!important;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 16px;margin:0 -16px!important;padding:0 16px 10px!important}
 .aco-snap>li{flex:0 0 78%!important;scroll-snap-align:start}
-.aco-glabel{flex:1 1 100%!important}
 .aco-fp{min-width:0!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:6px 12px!important}
 .aco-fp-name{grid-column:1/-1;margin-top:10px}
 .aco-fp .aco-v{min-width:0!important;font-size:13px}
@@ -72,7 +64,7 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 .aco-tl{white-space:pre-wrap!important;overflow-wrap:anywhere}
 .aco-pill{font-size:11px!important;letter-spacing:0.06em!important}
 }
-@media (prefers-reduced-motion: reduce){.aco-spin,.aco-ev,.aco-stage::after,.aco-bar,.aco-caret,.aco-beat{animation:none}}
+@media (prefers-reduced-motion: reduce){.aco-spin,.aco-stage::after,.aco-bar,.aco-caret,.aco-beat{animation:none}}
 </style>
 </helmet>
 <div style="background: oklch(0.15 0.004 80); color: oklch(0.96 0.003 80); font-family: 'Geist', 'Segoe UI', system-ui, sans-serif; font-size: 16px; line-height: 1.6; min-height: 100vh; overflow-x: hidden">
@@ -172,7 +164,6 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 <div style="display: flex; flex-direction: column; gap: 10px">
 <p style="margin: 0; font-family: 'Geist Mono', monospace; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: {{accent}}">Chip to screen, every second</p>
 <h2 style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: clamp(34px, 4.6vw, 58px); line-height: 1; letter-spacing: -0.035em">Readings.</h2>
-<p style="margin: 0; max-width: 680px; color: oklch(0.8 0.004 80); font-size: 17px">Try it below. Pick a mode, a workload or a fan boost, and watch the laptop and the app react, with the app's own safety rules.</p>
 </div>
 <ol aria-label="Reading pipeline" class="aco-snap" style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch">
 <li class="aco-stage" style="flex: 1 1 170px; min-width: 0; background: oklch(0.19 0.004 80); border: 1px solid oklch(0.96 0.003 80 / 0.12); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; animation-delay: 0s"><span style="font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: {{accent}}">1 · READ</span><strong style="font-weight: 600">From the source</strong><span style="font-size: 14px; color: oklch(0.78 0.004 80)">Firmware for temps, fans, mode. CPU energy meters. NVIDIA's driver. Windows or Linux counters.</span></li>
@@ -181,101 +172,6 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 <li class="aco-stage" style="flex: 1 1 170px; min-width: 0; background: oklch(0.19 0.004 80); border: 1px solid oklch(0.96 0.003 80 / 0.12); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; animation-delay: 3s"><span style="font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: {{accent}}">4 · GUARD</span><strong style="font-weight: 600">Rules</strong><span style="font-size: 14px; color: oklch(0.78 0.004 80)">Emergency fans, stalled fan, frozen sensor.</span></li>
 <li class="aco-stage" style="flex: 1 1 170px; min-width: 0; background: oklch(0.19 0.004 80); border: 1px solid oklch(0.96 0.003 80 / 0.12); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; animation-delay: 4s"><span style="font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: {{accent}}">5 · SHOW</span><strong style="font-weight: 600">Only what's new</strong><span style="font-size: 14px; color: oklch(0.78 0.004 80)">Once a second, only while visible, only new points.</span></li>
 </ol>
-
-<div style="background: oklch(0.19 0.004 80); border: 1px solid oklch(0.96 0.003 80 / 0.12); border-radius: 22px; padding: clamp(16px, 2.4vw, 28px); display: flex; flex-wrap: wrap; gap: 24px">
-<!-- Simulator controls -->
-<div style="flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
-<span style="flex: 1 1 220px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-family: 'Geist Mono', monospace; font-size: 12px"><span style="white-space: nowrap; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: {{accent}}">Try it</span><span style="color: oklch(0.8 0.004 80)">{{simWho}}</span></span>
-<button type="button" class="aco-btn" onClick="{{simReset}}" style="border: 1px solid oklch(0.38 0.005 80); background: transparent; color: oklch(0.85 0.004 80)">Reset</button>
-</div>
-<div role="group" aria-label="Thermal mode" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
-<span class="aco-glabel" style="flex: 0 0 84px; font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: oklch(0.72 0.004 80)">MODE</span>
-<sc-for list="{{simModes}}" as="m" hint-placeholder-count="6"><button type="button" class="aco-btn" aria-pressed="{{m.on}}" onClick="{{m.pick}}" style="border: 1px solid {{m.border}}; background: {{m.bg}}; color: {{m.fg}}">{{m.label}}</button></sc-for>
-</div>
-<div role="group" aria-label="Workload" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
-<span class="aco-glabel" style="flex: 0 0 84px; font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: oklch(0.72 0.004 80)">WORKLOAD</span>
-<sc-for list="{{simWork}}" as="w" hint-placeholder-count="4"><button type="button" class="aco-btn" aria-pressed="{{w.on}}" onClick="{{w.pick}}" style="border: 1px solid {{w.border}}; background: {{w.bg}}; color: {{w.fg}}">{{w.label}}</button></sc-for>
-</div>
-<div role="group" aria-label="Fan boost" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
-<span class="aco-glabel" style="flex: 0 0 84px; font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: oklch(0.72 0.004 80)">BOOST ALL</span>
-<sc-for list="{{simBoost}}" as="b" hint-placeholder-count="4"><button type="button" class="aco-btn" aria-pressed="{{b.on}}" onClick="{{b.pick}}" style="border: 1px solid {{b.border}}; background: {{b.bg}}; color: {{b.fg}}">{{b.label}}</button></sc-for>
-<button type="button" class="aco-btn" aria-pressed="{{simStall.on}}" onClick="{{simStall.pick}}" style="border: 1px dashed {{simStall.border}}; background: {{simStall.bg}}; color: {{simStall.fg}}">{{simStall.label}}</button>
-</div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 4px; font-family: 'Geist Mono', monospace; font-size: 13px; color: oklch(0.85 0.004 80)">
-<span>CPU <strong style="font-weight: 600; color: {{cpuColor}}">{{cpu}}°</strong> <strong style="font-weight: 600; color: oklch(0.96 0.003 80)">{{simStats.cpuW}} W</strong></span>
-<span>GPU <strong style="font-weight: 600; color: #b3a8ff">{{gpu}}°</strong> <strong style="font-weight: 600; color: oklch(0.96 0.003 80)">{{simStats.gpuW}} W</strong></span>
-<span>P-cores <strong style="font-weight: 600; color: oklch(0.96 0.003 80)">{{simStats.ghz}} GHz</strong></span>
-<span>Mode <strong style="font-weight: 600; color: oklch(0.96 0.003 80)">{{simStats.mode}}</strong></span>
-</div>
-<div role="status" aria-live="polite" style="min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: {{simAlert.bg}}; color: {{simAlert.fg}}; font-size: 14px; line-height: 1.4; transition: background-color .4s, color .4s"><span aria-hidden="true" style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: {{simAlert.dot}}"></span><span>{{simAlert.text}}</span></div>
-</div>
-<div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
-<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
-<span style="font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: oklch(0.78 0.004 80)">Simulated</span>
-<span style="display: inline-flex; align-items: center; gap: 8px; font-family: 'Geist Mono', monospace; font-size: 11px; color: oklch(0.78 0.004 80)"><span style="width: 8px; height: 8px; border-radius: 50%; background: {{accent}}; " class="aco-beat"></span>poll {{polls}}</span>
-</div>
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
-<div style="background: oklch(0.225 0.005 80); border-radius: 14px; padding: 10px; display: flex; justify-content: center">
-<div style="position: relative; width: 100%; max-width: 160px; container-type: inline-size"><svg viewBox="0 0 120 112" style="display: block; width: 100%" role="img" aria-label="CPU temperature gauge"><circle cx="60" cy="60" r="50" fill="none" stroke="oklch(0.3 0.005 80)" stroke-width="9" stroke-linecap="round" stroke-dasharray="235.6 314.2" transform="rotate(135 60 60)"></circle><circle cx="60" cy="60" r="50" fill="none" stroke="{{cpuColor}}" stroke-width="9" stroke-linecap="round" stroke-dasharray="{{cpuDash}}" transform="rotate(135 60 60)" style="transition: stroke-dasharray 1s linear, stroke 1s linear"></circle></svg><div style="position: absolute; left: 0; right: 0; top: 33cqw; text-align: center; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 25cqw; line-height: 1; color: oklch(0.96 0.003 80)">{{cpu}}°</div><div style="position: absolute; left: 0; right: 0; top: 63cqw; text-align: center; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: max(10px, 6.7cqw); letter-spacing: 0.17em; line-height: 1; color: oklch(0.78 0.004 80)">CPU</div></div>
-</div>
-<div style="background: oklch(0.225 0.005 80); border-radius: 14px; padding: 10px; display: flex; justify-content: center">
-<div style="position: relative; width: 100%; max-width: 160px; container-type: inline-size"><svg viewBox="0 0 120 112" style="display: block; width: 100%" role="img" aria-label="GPU temperature gauge"><circle cx="60" cy="60" r="50" fill="none" stroke="oklch(0.3 0.005 80)" stroke-width="9" stroke-linecap="round" stroke-dasharray="235.6 314.2" transform="rotate(135 60 60)"></circle><circle cx="60" cy="60" r="50" fill="none" stroke="#9b8cff" stroke-width="9" stroke-linecap="round" stroke-dasharray="{{gpuDash}}" transform="rotate(135 60 60)" style="transition: stroke-dasharray .8s ease"></circle></svg><div style="position: absolute; left: 0; right: 0; top: 33cqw; text-align: center; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 25cqw; line-height: 1; color: oklch(0.96 0.003 80)">{{gpu}}°</div><div style="position: absolute; left: 0; right: 0; top: 63cqw; text-align: center; font-family: 'Geist Mono', monospace; font-weight: 700; font-size: max(10px, 6.7cqw); letter-spacing: 0.17em; line-height: 1; color: oklch(0.78 0.004 80)">GPU</div></div>
-</div>
-</div>
-<!-- Spinning chassis -->
-<div style="background: oklch(0.225 0.005 80); border-radius: 14px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px">
-<span style="text-align: center; font-family: 'Geist Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.14em; color: oklch(0.74 0.004 80)">REAR · VENTS</span>
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; justify-items: center; align-items: center">
-<sc-for list="{{fans}}" as="f" hint-placeholder-count="4">
-<div style="display: flex; flex-direction: column; align-items: center; gap: 4px">
-<div class="aco-rotor" aria-hidden="true" style="width: {{f.size}}; aspect-ratio: 1"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="oklch(0.17 0.004 80)" stroke="oklch(0.33 0.005 80)" stroke-width="2"></circle></svg><div class="aco-spin-js" data-fan="{{f.i}}"><svg viewBox="0 0 100 100"><g fill="#d2d1cc"><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(30 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(60 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(90 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(120 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(150 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(180 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(210 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(240 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(270 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(300 50 50)"></path><path d="M50 50C46.6 40 45.2 22 50 6C54.8 22 53.4 40 50 50Z" transform="rotate(330 50 50)"></path></g></svg></div><svg class="aco-top" viewBox="0 0 100 100"><circle class="aco-blur" cx="50" cy="50" r="42" fill="rgba(150,148,140,{{f.blur}})"></circle><circle cx="50" cy="50" r="13" fill="#0c0b09"></circle></svg></div>
-<span style="font-family: 'Geist Mono', monospace; font-size: 12px; font-weight: 700; color: {{f.color}}">{{f.rpm}} rpm</span>
-<span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; letter-spacing: 0.06em; color: oklch(0.76 0.004 80)">{{f.name}}</span>
-</div>
-</sc-for>
-</div>
-<span style="text-align: center; font-family: 'Geist Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.14em; color: oklch(0.74 0.004 80)">FRONT · KEYBOARD</span>
-</div>
-</div>
-<div style="flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
-<span style="font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: oklch(0.78 0.004 80)">Last 60 seconds</span>
-<div role="img" aria-label="Line chart of CPU and GPU temperature over the last minute" style="position: relative; height: 260px; background: oklch(0.17 0.004 80); border-radius: 14px; overflow: hidden"><svg viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%">
-<rect x="0" y="0" width="600" height="{{hotY}}" fill="oklch(0.7 0.12 27 / 0.1)"></rect>
-<line x1="0" y1="45" x2="600" y2="45" stroke="oklch(0.26 0.005 80)" stroke-width="1" vector-effect="non-scaling-stroke"></line>
-<line x1="0" y1="90" x2="600" y2="90" stroke="oklch(0.26 0.005 80)" stroke-width="1" vector-effect="non-scaling-stroke"></line>
-<line x1="0" y1="135" x2="600" y2="135" stroke="oklch(0.26 0.005 80)" stroke-width="1" vector-effect="non-scaling-stroke"></line>
-</svg><div id="aco-trace" style="position: absolute; inset: 0; will-change: transform"><svg viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true" style="display: block; width: 100%; height: 100%; overflow: visible"><polyline id="aco-gpu" points="{{gpuLine}}" fill="none" stroke="#9b8cff" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>
-<polyline id="aco-cpu" points="{{cpuLine}}" fill="none" stroke="#f07a6a" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline></svg></div></div>
-<div style="display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 14px; color: oklch(0.8 0.004 80)">
-<span><span style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #f07a6a; margin-right: 6px"></span>CPU {{cpu}}°</span>
-<span><span style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9b8cff; margin-right: 6px"></span>GPU {{gpu}}°</span>
-<span>Red band: 98 °C, emergency fans.</span>
-</div>
-<div style="display: flex; flex-direction: column; gap: 6px">
-<span style="font-family: 'Geist Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: oklch(0.78 0.004 80)">What the app did</span>
-<div aria-label="Events from the simulation" style="height: 128px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; background: oklch(0.12 0.003 80); border-radius: 12px; padding: 10px 14px; font-family: 'Geist Mono', monospace; font-size: 12.5px; line-height: 1.45">
-<sc-for list="{{simEvents}}" as="ev" hint-placeholder-count="4"><div class="aco-ev" style="display: flex; gap: 10px; color: {{ev.color}}"><span style="flex: none; color: oklch(0.6 0.004 80)">{{ev.t}}</span><span style="min-width: 0">{{ev.text}}</span></div></sc-for>
-</div>
-</div>
-<p style="margin: 0; font-size: 13px; color: oklch(0.72 0.004 80)">In the app, hover any chart for that moment and the programs running then.</p>
-</div>
-</div>
-
-<div style="display: flex; flex-wrap: wrap; gap: 28px; align-items: center">
-<figure style="flex: 999 1 600px; min-width: 0; margin: 0; border-radius: 16px; overflow: hidden; border: 1px solid oklch(0.96 0.003 80 / 0.14); box-shadow: 0 30px 80px -30px oklch(0 0 0 / 0.8)">
-<img src="/_blob/857a0352076320c683e0e2c82b68d823" alt="Thermals charts: fan speed against temperature, a fan's speed with its CPU temperature, a custom fan curve and all fans over time" style="display: block; width: 100%; height: auto">
-</figure>
-<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
-<h3 style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.1; letter-spacing: -0.025em">Graphs</h3>
-<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: oklch(0.82 0.004 80); font-size: 15px">
-<li><strong style="font-weight: 600; color: oklch(0.96 0.003 80)">Fan response.</strong> One dot per reading, median per 2 °C. What the firmware really does.</li>
-<li><strong style="font-weight: 600; color: oklch(0.96 0.003 80)">Power and load.</strong> Each line on its own scale.</li>
-<li><strong style="font-weight: 600; color: oklch(0.96 0.003 80)">Fan effort.</strong> Share of each fan's own max, time spent flat out.</li>
-<li><strong style="font-weight: 600; color: oklch(0.96 0.003 80)">Timeline.</strong> Today live, earlier days from the log.</li>
-</ul>
-</div>
-</div>
 </section>
 
 <!-- Lighting -->
@@ -581,7 +477,7 @@ Follow the sun
 
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#7fd8bf","options":["#7fd8bf","#8fb8ff","#e3b56b","#f08a7a"]},"$preview":{"width":1440,"height":11850}}'>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#7fd8bf","options":["#7fd8bf","#8fb8ff","#e3b56b","#f08a7a"]},"$preview":{"width":1440,"height":10250}}'>
 class Component extends DCLogic {
   sim() {
     if (!this._sim) {
@@ -590,7 +486,8 @@ class Component extends DCLogic {
     }
     return this._sim;
   }
-  // ---- The simulator: a simple thermal model of an x17 R2, and the app's own rules on top of it.
+  // ---- A simple thermal model of an x17 R2 with the app's own rules on top. It only feeds the Logs section's
+  // sample lines (temperatures, mode, fan speeds), playing a short story of mode and workload changes.
   // Modes: [key, name, AWCC id, CPU power limit W, GPU power limit W, fan curve factor (9 = fans full)].
   simModes() {
     return [['quiet', 'Quiet', '0xA3', 35, 90, 0.75], ['battery', 'Battery Saver', '0xA5', 25, 60, 0.7], ['balanced', 'Balanced', '0xA0', 65, 130, 1], ['performance', 'Performance', '0xA1', 85, 150, 1.2], ['full', 'Full Speed', '0xA4', 80, 150, 9], ['gmode', 'G-Mode', '0xAB', 125, 165, 1.4]];
@@ -655,16 +552,8 @@ class Component extends DCLogic {
     if (s.stall && s.stallN >= 120 && !s.fault) { s.fault = true; self.simEvent(s, 'Likely fan fault: Processor 2 at 0 rpm for 120 s while the CPU was hot and its partner spun.', HOT); }
     if (!s.stall) s.fault = false;
   }
-  // A change, by you or by the demo. Same path and the same gates either way.
-  simChange(kind, val, who) {
+  simChange(kind, val) {
     var s = this.sim(), OK = '#7fd8bf', WARN = '#e3b56b', DIM = 'oklch(0.72 0.004 80)';
-    if (who === 'you') {
-      if (s.demo) { s.demo = false; }
-      var now = performance.now();
-      s.clicks = s.clicks.filter(function (t) { return now - t < 1000; });
-      if (s.clicks.length >= 5 && kind !== 'work' && kind !== 'stall') { this.simEvent(s, 'Held: at most 5 changes a second.', WARN); this.forceUpdate(); return; }
-      if (kind !== 'work' && kind !== 'stall') s.clicks.push(now);
-    }
     if (kind === 'mode' && val !== s.mode) {
       var M = this.simModes(), a = M.find(function (m) { return m[0] === s.mode; }), b = M.find(function (m) { return m[0] === val; });
       s.mode = val; this.simEvent(s, b[1] + ' (' + b[2] + '): switched from ' + a[1] + ', read back and confirmed.', OK);
@@ -677,9 +566,8 @@ class Component extends DCLogic {
       s.stall = !s.stall; s.stallN = 0;
       this.simEvent(s, s.stall ? 'Processor 2 stopped (a simulated fault). The app watches for it.' : 'Processor 2 spinning again.', s.stall ? WARN : DIM);
     }
-    this.forceUpdate();
   }
-  // Until you click, the demo plays a short story: load, more power, G-Mode, an emergency, cooling down.
+  // The story: load, more power, G-Mode, an emergency, cooling down.
   simDemo() {
     var s = this.sim();
     if (!s.demo) return;
@@ -689,22 +577,7 @@ class Component extends DCLogic {
     var STEPS = [['mode', 'performance'], ['work', 'render'], ['mode', 'gmode'], ['boost', 100], ['boost', 0], ['work', 'browse'], ['mode', 'quiet'], ['work', 'idle'], ['mode', 'balanced'], ['work', 'game']];
     var st = STEPS[s.demoStep % STEPS.length];
     s.demoStep += 1;
-    this.simChange(st[0], st[1], 'demo');
-  }
-  // Rotors turn on the compositor; only their playback rate changes, eased, ten times a second, so a speed
-  // change never makes a blade jump. 5,000 rpm draws as one turn a second (12 blades never strobe).
-  rotors() {
-    var s = this.sim(), F = this.simFans(), els = document.querySelectorAll('#readings .aco-spin-js');
-    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i], k = Number(el.getAttribute('data-fan')) || 0;
-      var tgt = still ? 0 : Math.min(1, s.fanPct[k] * F[k].max / 5000);
-      if (!el.__a && el.animate) { el.__a = el.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 1000, iterations: Infinity }); el.__r = tgt; el.__a.playbackRate = tgt; }
-      if (!el.__a) continue;
-      el.__r += (tgt - el.__r) * 0.2;
-      if (Math.abs(el.__r - tgt) < 0.004) el.__r = tgt;
-      if (Math.abs(el.__a.playbackRate - el.__r) > 0.002) { if (el.__a.updatePlaybackRate) el.__a.updatePlaybackRate(el.__r); else el.__a.playbackRate = el.__r; }
-    }
+    this.simChange(st[0], st[1]);
   }
   ui(key, dflt) { return (this.state && this.state[key] !== undefined) ? this.state[key] : dflt; }
   componentDidMount() {
@@ -712,7 +585,7 @@ class Component extends DCLogic {
     s.pollAt = performance.now();
     this._timer = setInterval(function () { self.tick(); }, 100);
     // Only sections on screen re-render; the rest of the page stays still.
-    var ids = ['readings', 'lighting', 'cli', 'measured', 'future'], found = 0;
+    var ids = ['lighting', 'cli', 'measured', 'future'], found = 0;
     if (window.IntersectionObserver) {
       this._io = new IntersectionObserver(function (es) {
         var show = false;
@@ -722,28 +595,19 @@ class Component extends DCLogic {
       ids.forEach(function (id) { var el = document.getElementById(id); if (el) { self._io.observe(el); found += 1; } });
     }
     s.everywhere = found === 0;
-    // The chart scrolls every frame; readings arrive once a second.
+    // The model steps once a second.
     var loop = function (now) { self._raf = requestAnimationFrame(loop); self.frame(now); };
     this._raf = requestAnimationFrame(loop);
   }
   componentWillUnmount() { clearInterval(this._timer); cancelAnimationFrame(this._raf); if (this._io) this._io.disconnect(); }
   seen(id) { var s = this.sim(); return s.everywhere || !!s.vis[id]; }
-  line(arr) {
-    var frac = function (v) { return Math.max(0, Math.min(1, (v - 30) / 75)); };
-    return arr.map(function (v, i) { return (i * 600 / 59).toFixed(1) + ',' + (175 - frac(v) * 170).toFixed(1); }).join(' ');
-  }
   frame(now) {
     var s = this.sim(), f = (now - s.pollAt) / 1000;
     if (f >= 1) {
       s.pollAt = f < 2 ? s.pollAt + 1000 : now;
       this.poll();
-      f = (now - s.pollAt) / 1000;
-      var cl = document.getElementById('aco-cpu'), gl = document.getElementById('aco-gpu');
-      if (cl) cl.setAttribute('points', this.line(s.cpuS));
-      if (gl) gl.setAttribute('points', this.line(s.gpuS));
-      if (this.seen('readings') || this.seen('measured')) this.forceUpdate();
+      if (this.seen('measured')) this.forceUpdate();
     }
-    if (this.seen('readings')) { var g = document.getElementById('aco-trace'); if (g) g.style.transform = 'translate3d(' + (-f * 100 / 59).toFixed(3) + '%, 0, 0)'; }
   }
   poll() {
     var s = this.sim();
@@ -789,7 +653,6 @@ class Component extends DCLogic {
       s.term = s.term.concat([{ text: '$ ' + cur.cmd, color: DIMP }]).concat(cur.out.map(function (o) { return { text: o[0], color: o[1] }; })).concat([{ text: ' ', color: DIMP }]).slice(-16);
       s.step += 1; s.typed = 0; s.wait = 18;
     }
-    if (this.seen('readings')) this.rotors();
     // Modules: next machine every 5 s unless picked
     var moved = false;
     if (s.auto) { s.mt += 0.1; if (s.mt >= 5) { s.mt = 0; s.machine = (s.machine + 1) % 3; moved = true; } }
@@ -838,32 +701,6 @@ class Component extends DCLogic {
     var TABS = [['cockpit', 'Cockpit'], ['thermals', 'Thermals'], ['power', 'Power'], ['lighting', 'Lighting'], ['timeline', 'Timeline'], ['health', 'Health'], ['find', 'Find anything']];
     var tabs = TABS.map(function (x) { var on = shotKey === x[0]; return { label: x[1], on: on ? 'true' : 'false', bg: on ? 'oklch(0.96 0.003 80)' : 'transparent', fg: on ? 'oklch(0.15 0.004 80)' : 'oklch(0.8 0.004 80)', pick: function () { self.setState({ shot: x[0] }); } }; });
     var tourOp = {}, tourHide = {}; TABS.forEach(function (x) { var on = shotKey === x[0]; tourOp[x[0]] = on ? 1 : 0; tourHide[x[0]] = on ? 'false' : 'true'; });
-
-    // Readings
-    var cpuNow = s.cpuS[s.cpuS.length - 1], gpuNow = s.gpuS[s.gpuS.length - 1];
-    var frac = function (v) { return Math.max(0, Math.min(1, (v - 30) / 75)); };
-    var line = function (arr) { return arr.map(function (v, i) { return (i * 600 / 59).toFixed(1) + ',' + (175 - frac(v) * 170).toFixed(1); }).join(' '); };
-    var fmt = function (n) { return Math.round(n).toLocaleString('en-GB'); };
-    // Fans: rpm from the simulator; the rotors' speed is set by rotors(), never by a re-render.
-    var SF = this.simFans();
-    var fans = SF.map(function (f, i) {
-      var rpm = s.fanPct[i] * f.max;
-      return { i: i, name: f.name, size: f.size, rpm: fmt(rpm), blur: Math.max(0, Math.min(0.35, (rpm - 2600) / 6000)).toFixed(2), color: (i === 3 && s.stall) ? '#e3b56b' : 'oklch(0.96 0.003 80)' };
-    });
-    // Simulator controls and what it shows.
-    var chip = function (on) { return { on: on ? 'true' : 'false', bg: on ? accent : 'transparent', fg: on ? 'oklch(0.15 0.004 80)' : 'oklch(0.85 0.004 80)', border: on ? accent : 'oklch(0.38 0.005 80)' }; };
-    var simModes = this.simModes().map(function (m) { var c = chip(s.mode === m[0]); c.label = m[1]; c.pick = function () { self.simChange('mode', m[0], 'you'); }; return c; });
-    var simWork = this.simWorks().map(function (w) { var c = chip(s.work === w[0]); c.label = w[1]; c.pick = function () { self.simChange('work', w[0], 'you'); }; return c; });
-    var simBoost = [0, 30, 60, 100].map(function (v) { var c = chip(s.boost === v); c.label = v === 0 ? 'Off' : v + '%'; c.pick = function () { self.simChange('boost', v, 'you'); }; return c; });
-    var simStall = { on: s.stall ? 'true' : 'false', label: s.stall ? 'Restart Processor 2' : 'Stop a fan', bg: s.stall ? 'oklch(0.8 0.1 78 / 0.16)' : 'transparent', fg: s.stall ? '#e3b56b' : 'oklch(0.85 0.004 80)', border: s.stall ? '#e3b56b' : 'oklch(0.42 0.005 80)', pick: function () { self.simChange('stall', null, 'you'); } };
-    var md = this.simModes().find(function (m) { return m[0] === s.mode; });
-    var hot = Math.max(s.cpuT, s.gpuT), al;
-    if (s.emerg) al = ['Emergency fans: every fan at full until 92 °C or less for 30 s' + (s.coolN > 0 ? ' (' + s.coolN + ' s so far).' : '.'), '#f07a6a', 'oklch(0.7 0.12 27 / 0.16)'];
-    else if (s.fault) al = ['Likely fan fault: Processor 2 stands still while the CPU is hot. The app flags it and keeps the log.', '#f07a6a', 'oklch(0.7 0.12 27 / 0.16)'];
-    else if (s.hotN > 0) al = [Math.round(hot) + ' °C: ' + s.hotN + ' of 5 seconds at 98 °C, then every fan goes to full.', '#e3b56b', 'oklch(0.8 0.1 78 / 0.14)'];
-    else if (s.stall) al = ['Processor 2 stopped. The app flags it after 120 s hot with its partner spinning' + (s.stallN > 0 ? ' (' + s.stallN + ' s so far).' : '; the CPU is not hot yet.'), '#e3b56b', 'oklch(0.8 0.1 78 / 0.14)'];
-    else if (s.throttled) al = ['CPU at 100 °C: the chip is slowing itself down. Try more boost or a lighter mode.', '#e3b56b', 'oklch(0.8 0.1 78 / 0.14)'];
-    else al = ['All normal: ' + md[1] + ', fans on ' + (s.boost ? 'boost ' + s.boost + '%' : 'the firmware\'s curve') + '.', accent, 'oklch(0.82 0.11 170 / 0.08)'];
 
     // Lighting
     var FX = {
@@ -958,16 +795,6 @@ class Component extends DCLogic {
       accent: accent,
       beat: (Math.round(t * 10) % 10) < 3 ? 1 : 0.35,
       tabs: tabs, tourOp: tourOp, tourHide: tourHide, shot: SHOTS[shotKey],
-      cpu: Math.round(cpuNow), gpu: Math.round(gpuNow),
-      simModes: simModes, simWork: simWork, simBoost: simBoost, simStall: simStall, simEvents: s.events,
-      simReset: function () { self.simInit(s); s.demo = false; self.simEvent(s, 'Reset. You have the controls.', 'oklch(0.72 0.004 80)'); self.forceUpdate(); },
-      simWho: s.demo ? 'a demo is playing; click anything to take over' : 'you have the controls',
-      simStats: { cpuW: Math.round(s.cpuW), gpuW: Math.round(s.gpuW), ghz: s.ghz.toFixed(1), mode: md[1] + ' ' + md[2] },
-      simAlert: { text: al[0], fg: al[1] === accent ? 'oklch(0.9 0.004 80)' : al[1], dot: al[1], bg: al[2] },
-      cpuDash: (235.6 * frac(cpuNow)).toFixed(1) + ' 314.2', gpuDash: (235.6 * frac(gpuNow)).toFixed(1) + ' 314.2',
-      cpuColor: cpuNow >= 90 ? '#f07a6a' : (cpuNow >= 80 ? '#e3b56b' : accent),
-      cpuLine: this.line(s.cpuS), gpuLine: this.line(s.gpuS), hotY: (175 - frac(98) * 170).toFixed(1),
-      polls: s.polls, fans: fans,
       fx: fxList, fxNow: FX[fxKey], rows: rows,
       sunOn: sunActive, sunOnText: sunActive ? 'true' : 'false',
       sunTrack: sunActive ? accent : 'oklch(0.32 0.005 80)', sunKnob: sunActive ? '18px' : '2px',
