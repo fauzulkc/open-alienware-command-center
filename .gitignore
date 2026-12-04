@@ -7,3 +7,4 @@ app/src-tauri/gen/
 *.log
 dist-linux/
 site/index.html
+site/app.js

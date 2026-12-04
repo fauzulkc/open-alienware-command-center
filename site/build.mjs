@@ -1,7 +1,12 @@
 // Builds the public site (site/index.html) from the page's design source (site/page.dc.html).
 //   node site/build.mjs
 // page.dc.html is copied unchanged from the design canvas; this turns it into a plain static page that runs
-// on GitHub Pages: React from cdnjs, site/dc-lite.js for the template, the screenshots from site/shots/.
+// on GitHub Pages: React 18.3.1 from site/vendor/ (the npm release's UMD files), site/dc-lite.js for the
+// template, the screenshots from site/shots/ as WebP at three widths. Writes index.html and app.js.
+//
+// Fast by design: every script is deferred and served from the same host, the fonts don't block the first
+// paint, the hero screenshot is preloaded, every image has its size (no layout shift), and all the tour's
+// screenshots load up front so switching tabs shows the next one at once.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,10 +30,26 @@ let template = pick(/<\/helmet>([\s\S]*?)<script type="text\/x-dc"/, 'template')
 const script = pick(/<script type="text\/x-dc"[^>]*>([\s\S]*?)<\/script>/, 'component script');
 const propsJson = pick(/data-props='([^']*)'/, 'data-props');
 
-template = template.replace(/\/_blob\/([0-9a-f]{32})/g, (all, id) => {
-  if (!SHOTS[id]) throw new Error('unknown screenshot ' + id);
-  return 'shots/' + SHOTS[id] + '.jpg';
+// Screenshots: shots/<name>-{800,1400,2400}.webp, made from shots/<name>.jpg (2400x1500).
+const WIDTHS = [800, 1400, 2400];
+const srcset = (name) => WIDTHS.map((w) => `shots/${name}-${w}.webp ${w}w`).join(', ');
+const SIZES = {
+  hero: '(max-width: 1272px) calc(100vw - 32px), 1240px',
+  tour: '(max-width: 1000px) calc(100vw - 32px), 940px',
+  other: '(max-width: 1000px) calc(100vw - 32px), 940px',
+};
+let hero = null;
+template = template.replace(/<img src="\/_blob\/([0-9a-f]{32})"([^>]*)>/g, (all, id, rest) => {
+  const name = SHOTS[id];
+  if (!name) throw new Error('unknown screenshot ' + id);
+  // The first screenshot is the hero: fetched first. The tour's stacked screenshots load straight after,
+  // at low priority, so every tab is ready; the rest wait until they're near the screen.
+  const kind = !hero ? 'hero' : rest.includes('grid-area: 1 / 1') ? 'tour' : 'other';
+  if (kind === 'hero') hero = name;
+  const load = kind === 'hero' ? 'fetchpriority="high"' : kind === 'tour' ? 'fetchpriority="low"' : 'loading="lazy"';
+  return `<img src="shots/${name}-1400.webp" srcset="${srcset(name)}" sizes="${SIZES[kind]}" width="2400" height="1500" decoding="async" ${load}${rest}>`;
 });
+if (/\/_blob\//.test(template)) throw new Error('a screenshot was left unmapped');
 if (template.includes('</template>')) throw new Error('the template must not contain </template>');
 
 // Default props from the design's prop editor (the accent colour).
@@ -37,6 +58,11 @@ for (const [k, v] of Object.entries(JSON.parse(propsJson))) if (!k.startsWith('$
 
 const SITE = 'https://fauzulkc.github.io/open-alienware-command-center/';
 const description = 'An open-source replacement for Alienware Command Center: fans, modes, per-key lighting and readings in one small Rust app, on Windows and Linux.';
+
+// The fonts' stylesheet loads without blocking the first paint (display=swap shows the fallback meanwhile).
+const head = helmet.trim().replace(/<link rel="stylesheet" href="(https:\/\/fonts\.googleapis\.com\/[^"]+)">/,
+  (all, href) => `<link rel="stylesheet" href="${href}" media="print" onload="this.media='all'">`);
+if (head === helmet.trim()) throw new Error('page.dc.html: the fonts link changed; update build.mjs');
 
 const html = `<!doctype html>
 <html lang="en">
@@ -53,21 +79,24 @@ const html = `<!doctype html>
 <meta property="og:url" content="${SITE}">
 <meta property="og:image" content="${SITE}shots/cockpit.jpg">
 <meta name="twitter:card" content="summary_large_image">
-${helmet.trim()}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js" crossorigin="anonymous"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js" crossorigin="anonymous"></script>
-<script src="dc-lite.js"></script>
+<link rel="preload" as="image" imagesrcset="${srcset(hero)}" imagesizes="${SIZES.hero}" fetchpriority="high">
+<script defer src="vendor/react.production.min.js"></script>
+<script defer src="vendor/react-dom.production.min.js"></script>
+<script defer src="dc-lite.js"></script>
+<script defer src="app.js"></script>
+${head}
 </head>
 <body>
 <div id="app"></div>
 <template id="dc-template">${template}</template>
 <noscript><p style="color:#eee;font-family:sans-serif;padding:24px">Alien Cockpit OSS: the page's live demos need JavaScript. The project is at <a href="https://github.com/fauzulkc/open-alienware-command-center">github.com/fauzulkc/open-alienware-command-center</a>.</p></noscript>
-<script>
-${script.trim()}
-DCLite.mount(Component, ${JSON.stringify(props)});
-</script>
 </body>
 </html>
 `;
+const app = `// Built by site/build.mjs from page.dc.html: the page's Component, then the mount.
+${script.trim()}
+DCLite.mount(Component, ${JSON.stringify(props)});
+`;
 writeFileSync(join(here, 'index.html'), html);
-console.log('site/index.html: ' + html.length + ' bytes');
+writeFileSync(join(here, 'app.js'), app);
+console.log('site/index.html: ' + html.length + ' bytes, site/app.js: ' + app.length + ' bytes');
