@@ -1,0 +1,122 @@
+# Builds the downloads and, for a version tag, publishes them as a GitHub Release.
+#
+#   git tag v0.1.0 && git push origin v0.1.0     -> builds, tests and publishes the release
+#   Actions -> Release -> Run workflow           -> builds and tests only; the files are kept as run artifacts
+#
+# The tag must match the version in app/src-tauri/tauri.conf.json. Builds are not code-signed.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the app version $version (tauri.conf.json)."
+            exit 1
+          fi
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Window files and their tests
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: App
+        working-directory: app
+        run: npx tauri build --no-bundle
+      - name: Command line
+        run: cargo build --release -p cockpit-cli
+      - name: Package
+        shell: pwsh
+        run: |
+          $dir = "Alien-Cockpit-OSS_$($env:VERSION)_windows_x64"
+          New-Item -ItemType Directory -Force $dir, dist | Out-Null
+          Copy-Item target/release/alien-cockpit.exe, target/release/cockpit.exe, LICENSE, README.md $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/$dir.zip" -Force
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t alien-cockpit-linux packaging/linux
+      - name: Tests, command line, .deb and AppImage
+        run: docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist-linux:/out" alien-cockpit-linux bash /src/packaging/linux/build.sh
+      - name: Name the files
+        run: |
+          mkdir -p dist
+          cp dist-linux/*.deb dist/
+          cp dist-linux/*.AppImage dist/
+          cp dist-linux/cockpit "dist/cockpit_${VERSION}_linux_x86_64"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release
+        run: |
+          sed "s/{{VERSION}}/$VERSION/g" packaging/release-notes.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Alien Cockpit OSS $VERSION" --notes-file notes.md --prerelease

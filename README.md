@@ -54,6 +54,16 @@ kernel's own `alienware-wmi` driver; see [Linux](#linux)).
 | `crates/hw-service` | An optional SYSTEM service and its owner-only named pipe. Read-only for now and not installed by the app. |
 | `crates/hw-probe` | A read-only probe that prints what the firmware exposes on your unit. |
 
+## Download
+
+Ready-built files are on the [Releases](https://github.com/fauzulkc/open-alienware-command-center/releases)
+page: a Windows zip (the app and `cockpit.exe`, no installer), a `.deb`, an AppImage and the Linux
+command line, with `SHA256SUMS.txt`. They are not code-signed, so Windows SmartScreen warns on first run
+(More info → Run anyway). Start at sign-in is a switch in Settings.
+
+Releases are built by `.github/workflows/release.yml` when a version tag (`v0.1.0`, matching
+`app/src-tauri/tauri.conf.json`) is pushed; every test runs first.
+
 ## Build
 
 Windows: needs Windows 10 or 11, [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 20+ and
