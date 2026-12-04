@@ -102,7 +102,7 @@ impl Settings {
 
     /// Where the app and the command line keep the settings.
     pub fn default_path() -> PathBuf {
-        dirs::config_dir().unwrap_or_default().join("Alien Cockpit OSS").join("settings.json")
+        crate::paths::config_dir().join("settings.json")
     }
 
     pub fn load() -> Self {

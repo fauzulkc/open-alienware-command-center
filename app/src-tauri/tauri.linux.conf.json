@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Alien Cockpit OSS",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 520,
+        "minHeight": 440,
+        "center": true,
+        "backgroundColor": "#0d0f14",
+        "decorations": false,
+        "shadow": true,
+        "create": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Temperatures, fans, thermal modes and keyboard lighting for the Alienware x17 R2",
+    "longDescription": "Alien Cockpit OSS, an unofficial open-source replacement for Alienware Command Center's thermal and lighting side. Not affiliated with Dell.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/bin/cockpit": "../../target/release/cockpit",
+          "/usr/lib/udev/rules.d/70-alien-cockpit.rules": "../../packaging/linux/70-alien-cockpit.rules",
+          "/usr/lib/tmpfiles.d/alien-cockpit.conf": "../../packaging/linux/alien-cockpit-tmpfiles.conf"
+        },
+        "postInstallScript": "../../packaging/linux/postinst.sh",
+        "postRemoveScript": "../../packaging/linux/postrm.sh"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}

@@ -390,6 +390,105 @@ impl Pauser for FakePauser {
 #[cfg(windows)]
 pub use win::{awcc_pause, awcc_resume_once, HidDevice};
 
+#[cfg(target_os = "linux")]
+pub use linux::HidrawDevice;
+
+/// The Linux send path: a hidraw node opened read-write; feature reports through `HIDIOCSFEATURE` /
+/// `HIDIOCGFEATURE`, output reports with `write`, input reports with `HIDIOCGINPUT`. The same four calls the
+/// Windows `HidD_*` path makes, so [`run_steps`] (and its allow-list and memory-write checks) is unchanged.
+/// There's no AWCC on Linux, so nothing is paused.
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::LightDevice;
+    use crate::hidraw::{find, hidiocgfeature, hidiocginput, hidiocsfeature};
+    use crate::ApiVersion;
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::path::{Path, PathBuf};
+
+    pub struct HidrawDevice {
+        file: std::fs::File,
+        pub node: PathBuf,
+        pub vid: u16,
+        pub pid: u16,
+    }
+
+    fn os_error(what: &str) -> String {
+        format!("{what}: {}", std::io::Error::last_os_error())
+    }
+
+    impl HidrawDevice {
+        /// The first node classified as `api` (V5: the keyboard, V4: the zone controller). `None` when there's
+        /// none.
+        pub fn find(api: ApiVersion) -> Option<crate::hidraw::HidrawInterface> {
+            find(Path::new("/"), api)
+        }
+
+        /// Opens the node found for `api`, read-write.
+        pub fn open(api: ApiVersion) -> Result<HidrawDevice, String> {
+            let i = Self::find(api).ok_or_else(|| format!("no API {api:?} lighting device found (/sys/class/hidraw)"))?;
+            Self::open_node(&i.node, i.vid, i.pid)
+        }
+
+        /// Opens `node` read-write (tests: any file).
+        pub fn open_node(node: &Path, vid: u16, pid: u16) -> Result<HidrawDevice, String> {
+            let file = std::fs::OpenOptions::new().read(true).write(true).open(node).map_err(|e| match e.kind() {
+                std::io::ErrorKind::PermissionDenied => format!("{} isn't writable by this user: install packaging/linux/70-alien-cockpit.rules (it gives the signed-in user the two lighting devices), then unplug or reboot", node.display()),
+                _ => format!("open {}: {e}", node.display()),
+            })?;
+            Ok(HidrawDevice { file, node: node.to_path_buf(), vid, pid })
+        }
+
+        fn ioctl(&mut self, request: u64, buf: *mut u8, what: &str) -> Result<(), String> {
+            // SAFETY: a valid fd; `buf` points to a buffer of the length encoded in `request`, live for the call.
+            let r = unsafe { libc::ioctl(self.file.as_raw_fd(), request as _, buf) };
+            if r < 0 {
+                Err(os_error(what))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl LightDevice for HidrawDevice {
+        fn send_feature(&mut self, report: &[u8]) -> Result<(), String> {
+            let mut buf = report.to_vec();
+            self.ioctl(hidiocsfeature(buf.len()), buf.as_mut_ptr(), &format!("send {}", super::hex(report)))
+        }
+        fn get_feature(&mut self, buf: &mut [u8]) -> Result<(), String> {
+            self.ioctl(hidiocgfeature(buf.len()), buf.as_mut_ptr(), "read status")
+        }
+        fn send_output(&mut self, report: &[u8]) -> Result<(), String> {
+            // The first byte is the report id (0 for a device without ids), as hidraw expects.
+            self.file.write_all(report).map_err(|e| format!("send {}: {e}", super::hex(report)))
+        }
+        fn get_input(&mut self, buf: &mut [u8]) -> Result<(), String> {
+            self.ioctl(hidiocginput(buf.len()), buf.as_mut_ptr(), "read status")
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn output_reports_are_written_whole_and_feature_ioctls_fail_cleanly_on_a_plain_file() {
+            let dir = std::env::temp_dir().join(format!("hidraw-test-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let node = dir.join("hidraw9");
+            std::fs::write(&node, b"").unwrap();
+            let mut d = HidrawDevice::open_node(&node, 0x187C, 0x0550).unwrap();
+            let report = crate::v4::update();
+            d.send_output(report.as_bytes()).unwrap();
+            assert_eq!(std::fs::read(&node).unwrap(), report.as_bytes(), "the report id byte and all 33 data bytes");
+            let e = d.send_feature(&[0xCC, 0x80]).unwrap_err();
+            assert!(e.starts_with("send cc 80"), "{e}");
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(HidrawDevice::open_node(&dir.join("missing"), 0, 0).err().is_some_and(|e| e.starts_with("open ")));
+        }
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use super::{LightDevice, PauseGuard, AWCC_LIGHTING};

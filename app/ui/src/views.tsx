@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Page } from './App';
-import { api, hex, PROFILE_NAMES, sensorName, type BoostChange, type Clocks, type Controls, type Drift, type Fan, type Health, type LightingStatus, type LogDay, type ModeChange, type Point, type Proc, type Settings, type Status } from './api';
+import { onLinux, api, hex, PROFILE_NAMES, sensorName, type BoostChange, type Clocks, type Controls, type Drift, type Fan, type Health, type LightingStatus, type LogDay, type ModeChange, type Point, type Proc, type Settings, type Status } from './api';
 import { Chart, CurveEditor, FanRotor, Gauge, LoadChart, LockedWhy, ModeDock, Section, Tip, type LoadSeries } from './components';
 import { Duty, FanResponse, SpeedAndTemp } from './fangraphs';
 import { KeyboardMap } from './lighting';
@@ -75,7 +75,7 @@ function PowerPanel({ c }: { c: Clocks | null }) {
           <span className="lbl">In</span>
           {p.inputW != null
             ? <span><b className="mono">{watts(p.inputW)}</b> <small className="muted">from the battery</small></span>
-            : <span><b className="mono">{b?.onAc ? 'AC' : '—'}</b> <small className="muted">{b?.onAc ? 'the adapter\'s power isn\'t reported by Windows' : 'no battery reading'}</small></span>}
+            : <span><b className="mono">{b?.onAc ? 'AC' : '—'}</b> <small className="muted">{b?.onAc ? 'the adapter\'s power isn\'t reported' : 'no battery reading'}</small></span>}
           <span className="lbl">Out</span>
           <span><b className="mono">{watts(p.outputW ?? p.measuredW)}</b> <small className="muted">{p.outputW != null ? 'the whole laptop' : 'measured parts'}</small></span>
         </div>
@@ -91,8 +91,8 @@ function PowerPanel({ c }: { c: Clocks | null }) {
       <div>
         <p className="small">{p.inputW != null
           ? `On battery: ${watts(p.inputW)} comes in and goes out to the parts below. ${watts(p.measuredW)} of it is measured directly; the remaining ${watts(p.restW)} goes to parts nothing measures.`
-          : `On AC: the parts that report their power draw ${watts(p.measuredW)} together. Windows doesn't report what the adapter delivers, so the whole laptop's input shows on battery only: unplug to see it.`}</p>
-        <p className="muted small">Bars show each part's share of {p.inputW != null ? 'the input' : 'the measured total'}, a pale rose for a little, red, and a pinkish flame for a lot. The CPU's figures come from its own energy meters (no driver); the GPU's from NVIDIA's driver; the battery's from Windows.</p>
+          : `On AC: the parts that report their power draw ${watts(p.measuredW)} together. The system doesn't report what the adapter delivers, so the whole laptop's input shows on battery only: unplug to see it.`}</p>
+        <p className="muted small">Bars show each part's share of {p.inputW != null ? 'the input' : 'the measured total'}, a pale rose for a little, red, and a pinkish flame for a lot. The CPU's figures come from its own energy meters (no driver; on Linux they need root or the optional udev line); the GPU's from NVIDIA's driver; the battery's from the system.</p>
       </div>
     </div>
   );
@@ -542,14 +542,15 @@ export function HealthView() {
       <Section title="Last 30 days">
         {h?.events ? (
           <ul className="facts">
-            <li><Tip text="Blue screens (BugCheck 1001)"><span>Blue screens</span></Tip><b className={h.events.crashes ? 'bad' : 'good'}>{h.events.crashes}</b></li>
-            <li><Tip text="Errors the CPU, memory or PCIe reported (WHEA-Logger). Corrected ones are usually harmless."><span>Hardware errors</span></Tip><b className={h.events.hardware_errors ? 'warn' : 'good'}>{h.events.hardware_errors}</b></li>
-            <li><Tip text="Power lost or the machine stopped responding (Kernel-Power 41)."><span>Sudden shutdowns</span></Tip><b className={h.events.unexpected_shutdowns ? 'warn' : 'good'}>{h.events.unexpected_shutdowns}</b></li>
+            <li><Tip text={onLinux ? 'Kernel oopses, lockups and panics (the systemd journal and pstore)' : 'Blue screens (BugCheck 1001)'}><span>{onLinux ? 'Kernel crashes' : 'Blue screens'}</span></Tip><b className={h.events.crashes ? 'bad' : 'good'}>{h.events.crashes}</b></li>
+            <li><Tip text={onLinux ? 'Machine checks, PCIe AER and EDAC memory errors the kernel logged. Corrected ones are usually harmless.' : 'Errors the CPU, memory or PCIe reported (WHEA-Logger). Corrected ones are usually harmless.'}><span>Hardware errors</span></Tip><b className={h.events.hardware_errors ? 'warn' : 'good'}>{h.events.hardware_errors}</b></li>
+            <li><Tip text={onLinux ? 'Boots that ended without a shutdown: power lost, a hang or a forced power-off.' : 'Power lost or the machine stopped responding (Kernel-Power 41).'}><span>Sudden shutdowns</span></Tip><b className={h.events.unexpected_shutdowns ? 'warn' : 'good'}>{h.events.unexpected_shutdowns}</b></li>
           </ul>
-        ) : <p className="muted">{h ? 'Event log unavailable.' : 'Reading…'}</p>}
+        ) : <p className="muted">{h ? (onLinux ? 'The system journal isn\'t readable: join the systemd-journal group.' : 'Event log unavailable.') : 'Reading…'}</p>}
       </Section>
       <Section title="Dell services" className="span2" right={d && <span className={real.length ? 'lbl warn-t' : 'lbl ok-t'}>{real.length ? `${real.length} changed by Dell` : 'as you set them'}</span>}>
-        {real.length === 0 && d && <p>All match your choices.</p>}
+        {onLinux && <p className="muted">Dell's services are Windows programs; there are none on Linux, so there is nothing to check.</p>}
+        {!onLinux && real.length === 0 && d && <p>All match your choices.</p>}
         {real.map((x) => (
           <div key={x.service} className="drift">
             <span className={`sev ${x.severity}`}>{x.severity}</span><b>{x.service}</b> is <code>{x.actual}</code>; your rule says <code>{x.expected.join(' or ')}</code>.
@@ -558,8 +559,9 @@ export function HealthView() {
         ))}
       </Section>
       <Section title="Disks">
-        {h && h.disks.length > 0 ? <ul className="facts">{h.disks.map((x) => <li key={x.name}><span>{x.name}</span><b>{x.wear_pct ?? '—'}% worn</b></li>)}</ul>
-          : <p className="muted small">{h ? 'Disk wear needs the hardware service (Windows only lets admin programs read it).' : 'Reading…'}</p>}
+        {h && h.disks.length > 0 ? <ul className="facts">{h.disks.map((x) => <li key={x.name}><span>{x.name}</span><b>{x.wear_pct != null ? `${x.wear_pct}% worn` : x.temp_c != null ? `${x.temp_c} °C` : '—'}</b></li>)}</ul>
+          : <p className="muted small">{h ? (onLinux ? 'No NVMe drive found.' : 'Disk wear needs the hardware service (Windows only lets admin programs read it).') : 'Reading…'}</p>}
+        {onLinux && h?.disks.some((x) => x.wear_pct == null) && <p className="muted small">Wear needs root on Linux: <code>sudo cockpit health</code> reads it once.</p>}
       </Section>
     </div>
   );
@@ -586,28 +588,30 @@ export function SettingsView({ settings, save, error, go }: { settings: Settings
             </label>
           ))}
         </div>
-        <p className="muted small">Windows' "reduce motion" setting turns all motion off regardless.</p>
+        <p className="muted small">The system's "reduce motion" setting turns all motion off regardless.</p>
       </Section>
       <Section title="Live readings">
-        <label className="switch">
+        {!onLinux && <label className="switch">
           <input type="checkbox" checked={s.liveAdmin} onChange={(e) => save({ ...s, liveAdmin: e.target.checked })} />
           <span className="sw" aria-hidden />
           <span><b>Ask for admin at start</b><small className="muted">The Alienware firmware only answers administrators. Without the hardware service, Alien Cockpit restarts itself as administrator (one Windows prompt) so temperatures, fans and modes are live.</small></span>
-        </label>
+        </label>}
+        {onLinux && <p className="muted small">Readings need no administrator on Linux. Thermal modes and fan boost need the udev rule and the alien-cockpit group (the .deb installs the rule; <code>cockpit udev-rules</code> prints it).</p>}
         <label className="switch">
           <input type="checkbox" checked={!!s.autostart} onChange={(e) => save({ ...s, autostart: e.target.checked })} />
           <span className="sw" aria-hidden />
-          <span><b>Start at sign-in</b><small className="muted">Starts in the tray when you sign in, as administrator without a prompt (a Task Scheduler task, set up once while Alien Cockpit runs as administrator). Turning it off removes the task.</small></span>
+          <span><b>Start at sign-in</b><small className="muted">{onLinux ? 'Starts in the tray when you sign in (an entry in ~/.config/autostart). Turning it off removes the entry.' : 'Starts in the tray when you sign in, as administrator without a prompt (a Task Scheduler task, set up once while Alien Cockpit runs as administrator). Turning it off removes the task.'}</small></span>
         </label>
       </Section>
       <Section title="Alerts and data">
-        <label className="check"><input type="checkbox" checked={s.notify} onChange={(e) => save({ ...s, notify: e.target.checked })} /> Windows notifications for fan faults, stale sensors and boost-key switches</label>
+        <label className="check"><input type="checkbox" checked={s.notify} onChange={(e) => save({ ...s, notify: e.target.checked })} /> Notifications for fan faults, stale sensors and boost-key switches</label>
         <label className="check"><input type="checkbox" checked={s.demo} onChange={(e) => save({ ...s, demo: e.target.checked })} /> Show demo data (the October 7 capture) when nothing live is available</label>
         <div className="row"><span className="muted small">Emergency fans ({s.emergencyC} °C) are on Thermals now, beside the fans.</span><button className="chip" onClick={() => go('Thermals')}>Thermals</button></div>
       </Section>
       <Section title="Drivers and BIOS">
+        {onLinux ? <p>On Linux Dell's firmware updates come through fwupd (GNOME Software, KDE Discover or <code>fwupdmgr update</code>); Alien Cockpit never flashes a BIOS.</p> : <>
         <p>Installs stay with Dell's own signed tool; Alien Cockpit never flashes a BIOS.</p>
-        <div className="row"><button className="btn" onClick={() => api.openAlienwareUpdate()}>Open Alienware Update</button></div>
+        <div className="row"><button className="btn" onClick={() => api.openAlienwareUpdate()}>Open Alienware Update</button></div></>}
       </Section>
       <LogSection s={s} save={save} />
       {error && <div className="note warn span3">{error}</div>}

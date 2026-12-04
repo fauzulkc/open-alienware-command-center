@@ -106,14 +106,19 @@ impl Hms {
     }
 }
 
-/// The local time now (Windows); UTC elsewhere.
+/// The local time now (Windows: `GetLocalTime`; elsewhere `localtime_r`).
 pub fn local_now() -> Hms {
     #[cfg(windows)]
     {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         Hms { h: t.wHour as u8, m: t.wMinute as u8, s: t.wSecond as u8 }
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        let l = crate::localtime::now();
+        Hms { h: l.hour, m: l.minute, s: l.second }
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         Hms::from_secs(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
     }

@@ -1,0 +1,504 @@
+# The Alienware x17 R2 (BIOS 1.32.0, a 12th-gen Intel Core i9 with 6 P- and 8 E-cores, an RTX 30-series GPU) as
+# Linux shows it on a kernel whose alienware-wmi driver has AWCC thermal profiles, hwmon and fan boost (6.15
+# or later), with the proprietary NVIDIA driver.
+#
+# SYNTHESIZED, not captured: written from the kernel ABI documents (hwmon, platform_profile, powercap, cpufreq,
+# power_supply, hidraw) and from what Windows reported on the owner's unit (fan and sensor ids, HID usages and
+# report lengths, battery capacities). Replace it with a capture from the real laptop when it runs Linux:
+#   sudo scripts/capture-linux-tree.sh > crates/hw/tests/fixtures/linux/x17r2.tree   (read-only)
+# The HID report descriptors are the smallest ones that give the collections and report lengths Windows'
+# HidP_GetCaps reported (keyboard FF89:00CC with a 64-byte feature report 0xCC; zone controller FF00:0001 with a
+# 34-byte output report); the real descriptors may carry more collections.
+== sys/class/dmi/id/sys_vendor
+Alienware
+== sys/class/dmi/id/product_name
+Alienware x17 R2
+== sys/class/dmi/id/bios_version
+1.32.0
+== proc/cmdline
+BOOT_IMAGE=/boot/vmlinuz-6.17.0 root=UUID=0 ro quiet splash
+== sys/class/platform-profile/platform-profile-0/name
+alienware-wmi
+== sys/class/platform-profile/platform-profile-0/choices
+low-power quiet balanced balanced-performance performance custom
+== sys/class/platform-profile/platform-profile-0/profile
+balanced
+== sys/firmware/acpi/platform_profile_choices
+low-power quiet balanced balanced-performance performance custom
+== sys/firmware/acpi/platform_profile
+balanced
+== sys/class/hwmon/hwmon0/name
+acpitz
+== sys/class/hwmon/hwmon0/temp1_input
+27800
+== sys/class/hwmon/hwmon1/name
+BAT0
+== sys/class/hwmon/hwmon1/in0_input
+15840
+== sys/class/hwmon/hwmon2/name
+nvme
+== sys/class/hwmon/hwmon2/temp1_label
+Composite
+== sys/class/hwmon/hwmon2/temp1_input
+37850
+== sys/class/hwmon/hwmon3/name
+alienware_wmi
+== sys/class/hwmon/hwmon3/temp1_label
+CPU
+== sys/class/hwmon/hwmon3/temp1_input
+86000
+== sys/class/hwmon/hwmon3/temp2_label
+GPU
+== sys/class/hwmon/hwmon3/temp2_input
+52000
+== sys/class/hwmon/hwmon3/fan1_label
+CPU Fan
+== sys/class/hwmon/hwmon3/fan1_input
+3900
+== sys/class/hwmon/hwmon3/fan1_min
+0
+== sys/class/hwmon/hwmon3/fan1_max
+4200
+== sys/class/hwmon/hwmon3/pwm1_auto_channels_temp
+1
+== sys/class/hwmon/hwmon3/fan1_boost
+0
+== sys/class/hwmon/hwmon3/fan2_label
+GPU Fan
+== sys/class/hwmon/hwmon3/fan2_input
+3100
+== sys/class/hwmon/hwmon3/fan2_min
+0
+== sys/class/hwmon/hwmon3/fan2_max
+4100
+== sys/class/hwmon/hwmon3/pwm2_auto_channels_temp
+2
+== sys/class/hwmon/hwmon3/fan2_boost
+0
+== sys/class/hwmon/hwmon3/fan3_label
+CPU Fan
+== sys/class/hwmon/hwmon3/fan3_input
+3850
+== sys/class/hwmon/hwmon3/fan3_min
+0
+== sys/class/hwmon/hwmon3/fan3_max
+4200
+== sys/class/hwmon/hwmon3/pwm3_auto_channels_temp
+1
+== sys/class/hwmon/hwmon3/fan3_boost
+0
+== sys/class/hwmon/hwmon3/fan4_label
+GPU Fan
+== sys/class/hwmon/hwmon3/fan4_input
+3050
+== sys/class/hwmon/hwmon3/fan4_min
+0
+== sys/class/hwmon/hwmon3/fan4_max
+4100
+== sys/class/hwmon/hwmon3/pwm4_auto_channels_temp
+2
+== sys/class/hwmon/hwmon3/fan4_boost
+0
+== sys/class/hwmon/hwmon4/name
+coretemp
+== sys/class/hwmon/hwmon4/temp1_label
+Package id 0
+== sys/class/hwmon/hwmon4/temp1_input
+71000
+== sys/class/hwmon/hwmon4/temp2_label
+Core 0
+== sys/class/hwmon/hwmon4/temp2_input
+69000
+== sys/class/hwmon/hwmon4/temp3_label
+Core 4
+== sys/class/hwmon/hwmon4/temp3_input
+74000
+== sys/class/hwmon/hwmon4/temp4_label
+Core 8
+== sys/class/hwmon/hwmon4/temp4_input
+66000
+== sys/class/hwmon/hwmon4/temp5_label
+Core 12
+== sys/class/hwmon/hwmon4/temp5_input
+70000
+== sys/class/hwmon/hwmon4/temp6_label
+Core 16
+== sys/class/hwmon/hwmon4/temp6_input
+68000
+== sys/class/hwmon/hwmon4/temp7_label
+Core 20
+== sys/class/hwmon/hwmon4/temp7_input
+72000
+== sys/class/hwmon/hwmon4/temp8_label
+Core 28
+== sys/class/hwmon/hwmon4/temp8_input
+61000
+== sys/class/hwmon/hwmon4/temp9_label
+Core 29
+== sys/class/hwmon/hwmon4/temp9_input
+61000
+== sys/class/hwmon/hwmon4/temp10_label
+Core 30
+== sys/class/hwmon/hwmon4/temp10_input
+62000
+== sys/class/hwmon/hwmon4/temp11_label
+Core 31
+== sys/class/hwmon/hwmon4/temp11_input
+62000
+== sys/class/hwmon/hwmon4/temp12_label
+Core 36
+== sys/class/hwmon/hwmon4/temp12_input
+60000
+== sys/class/hwmon/hwmon4/temp13_label
+Core 37
+== sys/class/hwmon/hwmon4/temp13_input
+60000
+== sys/class/hwmon/hwmon4/temp14_label
+Core 38
+== sys/class/hwmon/hwmon4/temp14_input
+61000
+== sys/class/hwmon/hwmon4/temp15_label
+Core 39
+== sys/class/hwmon/hwmon4/temp15_input
+61000
+== sys/class/hwmon/hwmon5/name
+iwlwifi_1
+== sys/class/hwmon/hwmon5/temp1_input
+41000
+== sys/class/nvme/nvme0/model
+PM9A1 NVMe Samsung 1024GB
+== sys/class/nvme/nvme0/hwmon2/name
+nvme
+== sys/class/nvme/nvme0/hwmon2/temp1_label
+Composite
+== sys/class/nvme/nvme0/hwmon2/temp1_input
+37850
+== sys/devices/system/cpu/online
+0-19
+== sys/devices/system/cpu/present
+0-19
+== sys/devices/cpu_core/cpus
+0-11
+== sys/devices/cpu_atom/cpus
+12-19
+== sys/devices/system/cpu/cpu0/topology/core_cpus_list
+0-1
+== sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq
+4600000
+== sys/devices/system/cpu/cpu0/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu0/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu1/topology/core_cpus_list
+0-1
+== sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq
+4200000
+== sys/devices/system/cpu/cpu1/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu1/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu1/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu2/topology/core_cpus_list
+2-3
+== sys/devices/system/cpu/cpu2/cpufreq/scaling_cur_freq
+4700000
+== sys/devices/system/cpu/cpu2/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu2/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu2/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu3/topology/core_cpus_list
+2-3
+== sys/devices/system/cpu/cpu3/cpufreq/scaling_cur_freq
+4700000
+== sys/devices/system/cpu/cpu3/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu3/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu3/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu4/topology/core_cpus_list
+4-5
+== sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq
+3900000
+== sys/devices/system/cpu/cpu4/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu4/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu4/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu5/topology/core_cpus_list
+4-5
+== sys/devices/system/cpu/cpu5/cpufreq/scaling_cur_freq
+3900000
+== sys/devices/system/cpu/cpu5/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu5/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu5/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu6/topology/core_cpus_list
+6-7
+== sys/devices/system/cpu/cpu6/cpufreq/scaling_cur_freq
+4100000
+== sys/devices/system/cpu/cpu6/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu6/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu6/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu7/topology/core_cpus_list
+6-7
+== sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq
+4000000
+== sys/devices/system/cpu/cpu7/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu7/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu7/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu8/topology/core_cpus_list
+8-9
+== sys/devices/system/cpu/cpu8/cpufreq/scaling_cur_freq
+2900000
+== sys/devices/system/cpu/cpu8/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu8/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu8/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu9/topology/core_cpus_list
+8-9
+== sys/devices/system/cpu/cpu9/cpufreq/scaling_cur_freq
+2900000
+== sys/devices/system/cpu/cpu9/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu9/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu9/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu10/topology/core_cpus_list
+10-11
+== sys/devices/system/cpu/cpu10/cpufreq/scaling_cur_freq
+3100000
+== sys/devices/system/cpu/cpu10/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu10/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu10/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu11/topology/core_cpus_list
+10-11
+== sys/devices/system/cpu/cpu11/cpufreq/scaling_cur_freq
+3000000
+== sys/devices/system/cpu/cpu11/cpufreq/base_frequency
+2500000
+== sys/devices/system/cpu/cpu11/cpufreq/cpuinfo_max_freq
+5000000
+== sys/devices/system/cpu/cpu11/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu12/topology/core_cpus_list
+12
+== sys/devices/system/cpu/cpu12/cpufreq/scaling_cur_freq
+3300000
+== sys/devices/system/cpu/cpu12/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu12/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu12/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu13/topology/core_cpus_list
+13
+== sys/devices/system/cpu/cpu13/cpufreq/scaling_cur_freq
+2500000
+== sys/devices/system/cpu/cpu13/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu13/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu13/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu14/topology/core_cpus_list
+14
+== sys/devices/system/cpu/cpu14/cpufreq/scaling_cur_freq
+2600000
+== sys/devices/system/cpu/cpu14/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu14/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu14/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu15/topology/core_cpus_list
+15
+== sys/devices/system/cpu/cpu15/cpufreq/scaling_cur_freq
+2400000
+== sys/devices/system/cpu/cpu15/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu15/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu15/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu16/topology/core_cpus_list
+16
+== sys/devices/system/cpu/cpu16/cpufreq/scaling_cur_freq
+2500000
+== sys/devices/system/cpu/cpu16/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu16/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu16/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu17/topology/core_cpus_list
+17
+== sys/devices/system/cpu/cpu17/cpufreq/scaling_cur_freq
+2600000
+== sys/devices/system/cpu/cpu17/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu17/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu17/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu18/topology/core_cpus_list
+18
+== sys/devices/system/cpu/cpu18/cpufreq/scaling_cur_freq
+2400000
+== sys/devices/system/cpu/cpu18/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu18/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu18/cpufreq/scaling_driver
+intel_pstate
+== sys/devices/system/cpu/cpu19/topology/core_cpus_list
+19
+== sys/devices/system/cpu/cpu19/cpufreq/scaling_cur_freq
+2500000
+== sys/devices/system/cpu/cpu19/cpufreq/base_frequency
+1800000
+== sys/devices/system/cpu/cpu19/cpufreq/cpuinfo_max_freq
+3800000
+== sys/devices/system/cpu/cpu19/cpufreq/scaling_driver
+intel_pstate
+== sys/class/powercap/intel-rapl/enabled
+1
+== sys/class/powercap/intel-rapl:0/name
+package-0
+== sys/class/powercap/intel-rapl:0/energy_uj
+123456789
+== sys/class/powercap/intel-rapl:0/max_energy_range_uj
+262143328850
+== sys/class/powercap/intel-rapl:0:0/name
+core
+== sys/class/powercap/intel-rapl:0:0/energy_uj
+80000000
+== sys/class/powercap/intel-rapl:0:0/max_energy_range_uj
+262143328850
+== sys/class/powercap/intel-rapl:0:1/name
+uncore
+== sys/class/powercap/intel-rapl:0:1/energy_uj
+2000000
+== sys/class/powercap/intel-rapl:0:1/max_energy_range_uj
+262143328850
+== sys/class/powercap/intel-rapl:1/name
+psys
+== sys/class/powercap/intel-rapl:1/energy_uj
+500000000
+== sys/class/powercap/intel-rapl:1/max_energy_range_uj
+262143328850
+== sys/class/powercap/intel-rapl-mmio:0/name
+package-0
+== sys/class/powercap/intel-rapl-mmio:0/energy_uj
+123456000
+== sys/class/powercap/intel-rapl-mmio:0/max_energy_range_uj
+262143328850
+== sys/class/power_supply/AC/type
+Mains
+== sys/class/power_supply/AC/online
+0
+== sys/class/power_supply/BAT0/type
+Battery
+== sys/class/power_supply/BAT0/present
+1
+== sys/class/power_supply/BAT0/status
+Discharging
+== sys/class/power_supply/BAT0/technology
+Li-poly
+== sys/class/power_supply/BAT0/cycle_count
+212
+== sys/class/power_supply/BAT0/voltage_min_design
+11400000
+== sys/class/power_supply/BAT0/voltage_now
+15840000
+== sys/class/power_supply/BAT0/power_now
+38500000
+== sys/class/power_supply/BAT0/energy_full_design
+87000000
+== sys/class/power_supply/BAT0/energy_full
+52200000
+== sys/class/power_supply/BAT0/energy_now
+31320000
+== sys/class/power_supply/BAT0/capacity
+60
+== sys/bus/pci/devices/0000:00:02.0/vendor
+0x8086
+== sys/bus/pci/devices/0000:00:02.0/class
+0x030000
+== sys/bus/pci/devices/0000:00:02.0/device
+0x46a6
+== sys/bus/pci/devices/0000:00:02.0/power/runtime_status
+active
+== sys/bus/pci/devices/0000:01:00.0/vendor
+0x10de
+== sys/bus/pci/devices/0000:01:00.0/class
+0x030000
+== sys/bus/pci/devices/0000:01:00.0/device
+0x24dc
+== sys/bus/pci/devices/0000:01:00.0/power/runtime_status
+suspended
+== sys/bus/pci/devices/0000:01:00.1/vendor
+0x10de
+== sys/bus/pci/devices/0000:01:00.1/class
+0x040300
+== sys/bus/pci/devices/0000:01:00.1/device
+0x228b
+== sys/bus/pci/devices/0000:01:00.1/power/runtime_status
+suspended
+== sys/class/hidraw/hidraw0/device/uevent
+DRIVER=hid-generic
+HID_ID=0018:000004F3:00003242
+HID_NAME=DELL0B9F:00 04F3:3242 Mouse
+HID_PHYS=i2c-DELL0B9F:00
+== sys/class/hidraw/hidraw0/device/report_descriptor @hex
+05 01 09 02 a1 01 85 01 09 01 a1 00 05 09 19 01
+29 02 15 00 25 01 75 01 95 02 81 02 95 06 81 03
+c0 c0
+== sys/class/hidraw/hidraw1/device/uevent
+DRIVER=hid-generic
+HID_ID=0003:00000D62:0000CABC
+HID_NAME=Darfon Alienware x17 R2 Keyboard
+HID_PHYS=usb-0000:00:14.0-8/input2
+== sys/class/hidraw/hidraw1/device/report_descriptor @hex
+05 0c 09 01 a1 01 85 02 15 00 26 ff 03 19 00 2a
+ff 03 75 10 95 01 81 00 c0 06 89 ff 09 cc a1 01
+85 cc 09 cc 15 00 26 ff 00 75 08 95 3f b1 02 c0
+== sys/class/hidraw/hidraw2/device/uevent
+DRIVER=hid-generic
+HID_ID=0003:0000187C:00000550
+HID_NAME=Alienware AW-ELC
+HID_PHYS=usb-0000:00:14.0-6/input0
+== sys/class/hidraw/hidraw2/device/report_descriptor @hex
+06 00 ff 09 01 a1 01 15 00 26 ff 00 75 08 95 21
+09 01 81 02 95 21 09 01 91 02 c0
+== proc/net/dev
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 2112123   10848    0    0    0     0          0         0  2112123   10848    0    0    0     0       0          0
+wlp0s20f3: 905854649  952523    0    0    0     0          0       337 187847706  177966    0    0    0     0       0          0
+== usr/share/zoneinfo/zone1970.tab
+# tz zone descriptions
+DE,DK,NO,SE,SJ	+5230+01322	Europe/Berlin	most of Germany
+US	+404251-0740023	America/New_York	Eastern (most areas)
+AU	-3352+15113	Australia/Sydney	New South Wales (most areas)
+PN	-2504-13005	Pacific/Pitcairn

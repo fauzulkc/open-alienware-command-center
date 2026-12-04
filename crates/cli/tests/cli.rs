@@ -403,15 +403,37 @@ fn unsupported_here_is_exit_2() {
     }
     #[cfg(not(windows))]
     {
-        let d = tmp();
-        for cmd in [&["health"][..], &["drift"], &["lighting", "probe"], &["lighting", "show"], &["games"]] {
-            let (code, t) = cockpit(d.path(), cmd);
-            assert_eq!(code, 2, "{cmd:?}: {t}");
-            assert!(t.contains("Windows only"), "{cmd:?}: {t}");
+        for backend in ["service", "direct"] {
+            let mut out = Vec::new();
+            assert_eq!(run(["cockpit", "--backend", backend, "info"], &mut out), 2);
+            assert!(String::from_utf8(out).unwrap().contains("Windows only"));
         }
-        let mut out = Vec::new();
-        assert_eq!(run(["cockpit", "--backend", "service", "info"], &mut out), 2);
     }
+}
+
+/// Linux's own records, read-only: every command answers in text and JSON, exit 0. Where the Windows build
+/// reads Windows-only things (Dell's services, AWCC's database and game library) Linux says there are none.
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_records_answer_in_text_and_json() {
+    let d = tmp();
+    for cmd in [&["drift"][..], &["games"], &["lighting", "probe"], &["lighting", "show"], &["health", "--days", "1"], &["clocks", "--no-gpu"], &["udev-rules"]] {
+        let (code, t) = cockpit(d.path(), cmd);
+        assert_eq!(code, 0, "{cmd:?}: {t}");
+        let (code, v) = cockpit_json(d.path(), cmd);
+        assert_eq!(code, 0, "{cmd:?}: {v:?}");
+    }
+    let (_, v) = cockpit_json(d.path(), &["drift"]);
+    assert_eq!((v[0]["ok"].as_bool(), v[0]["drift"].as_array().map(Vec::len)), (Some(true), Some(0)));
+    assert!(v[0]["note"].as_str().unwrap().contains("Windows programs"));
+    let (_, v) = cockpit_json(d.path(), &["games"]);
+    assert_eq!(v[0], serde_json::json!([]));
+    let (_, v) = cockpit_json(d.path(), &["health", "--days", "1"]);
+    assert!(v[0]["unavailable"].is_array() && v[0]["findings"].is_array(), "{v:?}");
+    let (_, t) = cockpit(d.path(), &["udev-rules"]);
+    assert!(t.contains("TAG+=\"uaccess\"") && t.contains("alien-cockpit"), "{t}");
+    let (_, v) = cockpit_json(d.path(), &["clocks", "--no-gpu"]);
+    assert!(v[0]["cpu"].is_object() || v[0]["cpuError"].is_string(), "{v:?}");
 }
 
 /// Windows' own records, read-only: each answers in text and JSON (exit 1 only where this machine lacks

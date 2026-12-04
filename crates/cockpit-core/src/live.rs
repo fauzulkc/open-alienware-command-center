@@ -14,7 +14,8 @@
 //!
 //! When the display turns off and `clockOnDisplayOff` is set, the base is the clock and the layers rest
 //! ([`plan`]). The pure parts (the plan, the beams, a frame) are tested here; [`run`] is the loop, with the
-//! clock, pointer, screen and key presses given ([`Sources`]), and [`run_windows`] opens the real ones.
+//! clock, pointer, screen and key presses given ([`Sources`]), and [`run_system`] opens the real ones (Windows:
+//! GDI or Desktop Duplication and the cursor; Linux: X11, or on Wayland the ScreenCast portal and input motion).
 //!
 //! Only changed keys are written, at most as often as the fastest layer needs; AWCC is paused around each
 //! write only, never for the run (holding it makes typing slow). On stop the static colours come back.
@@ -747,23 +748,25 @@ pub fn run(io: &mut dyn LightIo, s: &LightingSettings, p: &PowerState, prev: Sho
     }
 }
 
-/// [`run`] with the real clock, pointer and screen (Windows). Returns what it did, as text.
-#[allow(unused_variables)]
+/// [`run`] with the real clock, pointer and screen (Windows and Linux). Returns what it did, as text.
 /// `keys` gives the key presses (LED ids) since the last call, for the key-press effect: the app's listener,
 /// or the command line's own.
-#[allow(clippy::too_many_arguments)]
 /// `power` gives the power state now, for day and night's level during the run.
-pub fn run_windows(io: &mut dyn LightIo, s: &LightingSettings, p: &PowerState, prev: Shown, pauser: Option<&dyn Pauser>, clock: &mut dyn Clock, mut keys: Option<&mut dyn FnMut() -> Vec<u8>>, mut power: Option<&mut dyn FnMut() -> PowerState>, stop: &mut dyn FnMut(u64) -> bool) -> Result<String, String> {
+#[allow(unused_variables, clippy::too_many_arguments)]
+pub fn run_system(io: &mut dyn LightIo, s: &LightingSettings, p: &PowerState, prev: Shown, pauser: Option<&dyn Pauser>, clock: &mut dyn Clock, mut keys: Option<&mut dyn FnMut() -> Vec<u8>>, mut power: Option<&mut dyn FnMut() -> PowerState>, stop: &mut dyn FnMut(u64) -> bool) -> Result<String, String> {
     let plan = plan(s, p).ok_or("nothing to run")?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        let mut ptr = plan.needs_pointer().then(mousepaint::win::WinPointer::new);
+        let mut ptr = if plan.needs_pointer() { Some(mousepaint::system_pointer()?) } else { None };
         let mut scr = if plan.base == Base::Screen { Some(screenmirror::open(s.live.gpu)?) } else { None };
         let mut time = clock::local_now;
         let mut presses = || keys.as_mut().map(|k| k()).unwrap_or_default();
         let src = Sources {
             time: &mut time,
-            pointer: ptr.as_mut().map(|x| x as &mut dyn PointerSource),
+            pointer: match ptr.as_mut() {
+                Some(b) => Some(b.as_mut()),
+                None => None,
+            },
             screen: match scr.as_mut() {
                 Some(b) => Some(b.as_mut()),
                 None => None,
@@ -774,7 +777,7 @@ pub fn run_windows(io: &mut dyn LightIo, s: &LightingSettings, p: &PowerState, p
         let sum = run(io, s, p, prev, pauser, plan, clock, src, stop)?;
         Ok(format!("Live lighting ran {:.0} s ({} writes); the static colours are back.", sum.ran_ms as f64 / 1_000.0, sum.frames))
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (plan, keys.take(), power);
         Err(lightctl::WINDOWS_ONLY.into())

@@ -21,7 +21,9 @@
 //!   Windows doesn't report what the adapter delivers, so the input isn't known there.
 //!
 //! [`cores_from`] and [`power_from`] are the pure parts (tested here); [`win::ClockReader`] reads the real
-//! values (Windows).
+//! values (Windows), [`linux::ClockReader`] the same picture on Linux: cpufreq for the cores, the powercap RAPL
+//! counters for the CPU's power, NVML for the NVIDIA GPU and `/sys/class/power_supply` for the battery
+//! (`crate::sysfs`).
 
 use serde::Serialize;
 
@@ -202,11 +204,8 @@ pub fn thread_of(instance: &str) -> Option<u32> {
 
 #[cfg(windows)]
 pub mod win {
-    use super::{cores_from, power_from, rated_from, thread_of, BatteryNow, Clocks, GpuClocks};
-    use std::ffi::c_void;
-    use windows::core::{w, PCSTR, PCWSTR};
-    use windows::Win32::Foundation::HMODULE;
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    use super::{cores_from, power_from, rated_from, thread_of, BatteryNow, Clocks};
+    use windows::core::{w, PCWSTR};
     use windows::Win32::System::Performance::{PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY};
     use windows::Win32::System::SystemInformation::{GetLogicalProcessorInformationEx, LOGICAL_PROCESSOR_RELATIONSHIP};
 
@@ -259,107 +258,7 @@ pub mod win {
         }
     }
 
-    type Fn0 = unsafe extern "C" fn() -> i32;
-    type FnCount = unsafe extern "C" fn(*mut u32) -> i32;
-    type FnHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
-    type FnName = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> i32;
-    type FnClock = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
-    type FnU32 = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
-    type FnTemp = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
-    #[repr(C)]
-    #[derive(Default)]
-    struct Utilization {
-        gpu: u32,
-        memory: u32,
-    }
-    type FnUtil = unsafe extern "C" fn(*mut c_void, *mut Utilization) -> i32;
-
-    /// NVIDIA's management library, loaded once.
-    struct Nvml {
-        device: *mut c_void,
-        name: String,
-        clock: FnClock,
-        max_clock: FnClock,
-        pstate: FnU32,
-        power: FnU32,
-        util: FnUtil,
-        temp: FnTemp,
-        limit: FnU32,
-        shutdown: Fn0,
-    }
-
-    const NVML_CLOCK_GRAPHICS: u32 = 0;
-    const NVML_CLOCK_MEM: u32 = 2;
-    const NVML_TEMPERATURE_GPU: u32 = 0;
-
-    impl Nvml {
-        fn open() -> Result<Nvml, String> {
-            // SAFETY: nvml.dll from System32 only (no search of the current or app folder); every function is
-            // looked up by its documented name and called with the documented C signature. The library is
-            // shut down once: on a failure here, or when the `Nvml` built at the end is dropped.
-            unsafe {
-                let lib: HMODULE = LoadLibraryExW(w!("nvml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|_| "no NVIDIA driver library (nvml.dll)".to_string())?;
-                let get = |name: &[u8]| GetProcAddress(lib, PCSTR(name.as_ptr())).ok_or_else(|| format!("nvml.dll has no {}", String::from_utf8_lossy(&name[..name.len() - 1])));
-                let init: Fn0 = std::mem::transmute(get(b"nvmlInit_v2\0")?);
-                let shutdown: Fn0 = std::mem::transmute(get(b"nvmlShutdown\0")?);
-                let count: FnCount = std::mem::transmute(get(b"nvmlDeviceGetCount_v2\0")?);
-                let handle: FnHandle = std::mem::transmute(get(b"nvmlDeviceGetHandleByIndex_v2\0")?);
-                let name_fn: FnName = std::mem::transmute(get(b"nvmlDeviceGetName\0")?);
-                let clock: FnClock = std::mem::transmute(get(b"nvmlDeviceGetClockInfo\0")?);
-                let max_clock: FnClock = std::mem::transmute(get(b"nvmlDeviceGetMaxClockInfo\0")?);
-                let pstate: FnU32 = std::mem::transmute(get(b"nvmlDeviceGetPerformanceState\0")?);
-                let power: FnU32 = std::mem::transmute(get(b"nvmlDeviceGetPowerUsage\0")?);
-                let util: FnUtil = std::mem::transmute(get(b"nvmlDeviceGetUtilizationRates\0")?);
-                let temp: FnTemp = std::mem::transmute(get(b"nvmlDeviceGetTemperature\0")?);
-                let limit: FnU32 = std::mem::transmute(get(b"nvmlDeviceGetEnforcedPowerLimit\0")?);
-                let st = init();
-                if st != 0 {
-                    return Err(format!("the NVIDIA library didn't start (NVML {st})"));
-                }
-                let mut c = 0u32;
-                if count(&mut c) != 0 || c == 0 {
-                    shutdown();
-                    return Err("no NVIDIA GPU found".into());
-                }
-                let mut device = std::ptr::null_mut();
-                if handle(0, &mut device) != 0 {
-                    shutdown();
-                    return Err("the NVIDIA GPU can't be opened".into());
-                }
-                let mut buf = [0u8; 96];
-                let name = if name_fn(device, buf.as_mut_ptr(), buf.len() as u32) == 0 { String::from_utf8_lossy(&buf[..buf.iter().position(|b| *b == 0).unwrap_or(0)]).into_owned() } else { "NVIDIA GPU".into() };
-                Ok(Nvml { device, name, clock, max_clock, pstate, power, util, temp, limit, shutdown })
-            }
-        }
-
-        fn read(&self) -> GpuClocks {
-            let ok = |st: i32, v: u32| (st == 0).then_some(v);
-            // SAFETY: the device handle from `open`, out-pointers to locals.
-            unsafe {
-                let (mut core, mut mem, mut max_core, mut max_mem, mut p, mut mw, mut t, mut lim) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
-                let mut u = Utilization::default();
-                let core = ok((self.clock)(self.device, NVML_CLOCK_GRAPHICS, &mut core), core);
-                let mem = ok((self.clock)(self.device, NVML_CLOCK_MEM, &mut mem), mem);
-                let max_core = ok((self.max_clock)(self.device, NVML_CLOCK_GRAPHICS, &mut max_core), max_core);
-                let max_mem = ok((self.max_clock)(self.device, NVML_CLOCK_MEM, &mut max_mem), max_mem);
-                let pstate = ok((self.pstate)(self.device, &mut p), p);
-                let power_w = ok((self.power)(self.device, &mut mw), mw).map(|mw| mw as f64 / 1_000.0);
-                let load = ((self.util)(self.device, &mut u) == 0).then_some(u.gpu);
-                let temp = ok((self.temp)(self.device, NVML_TEMPERATURE_GPU, &mut t), t);
-                let power_limit_w = ok((self.limit)(self.device, &mut lim), lim).map(|mw| mw as f64 / 1_000.0);
-                GpuClocks { name: self.name.clone(), core_mhz: core, mem_mhz: mem, max_core_mhz: max_core, max_mem_mhz: max_mem, pstate, power_w, load_pct: load, temp_c: temp, power_limit_w }
-            }
-        }
-    }
-
-    impl Drop for Nvml {
-        fn drop(&mut self) {
-            // SAFETY: started in `open`.
-            unsafe {
-                (self.shutdown)();
-            }
-        }
-    }
+    use crate::nvml::Nvml;
 
     /// Reads the clocks; keep one and call [`ClockReader::read`] about once a second (the CPU clocks are
     /// averages over the time between reads).
@@ -499,6 +398,78 @@ pub mod win {
             unsafe {
                 PdhCloseQuery(self.query);
             }
+        }
+    }
+}
+
+/// The Linux reader: the same [`Clocks`] from cpufreq, RAPL, NVML and the battery's power_supply.
+#[cfg(target_os = "linux")]
+pub mod linux {
+    use super::{power_from, Clocks};
+    use crate::nvml::Nvml;
+    use crate::sysfs::rapl::Rapl;
+    use std::path::PathBuf;
+
+    pub struct ClockReader {
+        root: PathBuf,
+        rapl: Rapl,
+        nvml: Option<Result<Nvml, String>>,
+    }
+
+    impl ClockReader {
+        pub fn new() -> ClockReader {
+            Self::at("/")
+        }
+
+        /// A reader under another root (a fixture tree).
+        pub fn at(root: impl Into<PathBuf>) -> ClockReader {
+            let root = root.into();
+            let mut rapl = Rapl::open(&root);
+            // Start the energy count, so the first `read` already has a power figure.
+            let _ = rapl.read();
+            ClockReader { root, rapl, nvml: None }
+        }
+
+        /// The clocks now. `gpu`: ask the NVIDIA GPU too (it wakes it from sleep).
+        pub fn read(&mut self, gpu: bool) -> Clocks {
+            let mut out = Clocks::default();
+            match crate::sysfs::cpu::read(&self.root) {
+                Ok(c) => out.cpu = Some(c),
+                Err(e) => out.cpu_error = Some(e),
+            }
+            if gpu {
+                match self.nvml.get_or_insert_with(Nvml::open) {
+                    Ok(n) => out.gpu = Some(n.read()),
+                    Err(e) => out.gpu_error = Some(e.clone()),
+                }
+            }
+            let rails = self.rapl.read().unwrap_or_default();
+            out.power = Some(power_from(&rails, out.gpu.as_ref(), crate::sysfs::battery::now(&self.root)));
+            out
+        }
+    }
+
+    impl Default for ClockReader {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::sysfs::tree::{fixtures, Tree};
+
+        #[test]
+        fn the_whole_picture_from_the_x17_tree() {
+            let t = Tree::from_text(fixtures::X17_R2);
+            let mut r = ClockReader::at(t.root());
+            let c = r.read(false);
+            assert_eq!(c.cpu.as_ref().map(|c| c.cores.len()), Some(14));
+            assert!(c.gpu.is_none() && c.gpu_error.is_none(), "the GPU isn't asked unless wanted");
+            let p = c.power.unwrap();
+            assert_eq!(p.battery.map(|b| b.on_ac), Some(false));
+            assert_eq!(p.input_w, Some(38.5), "on battery its discharge is the whole laptop's input");
         }
     }
 }

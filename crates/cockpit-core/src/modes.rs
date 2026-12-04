@@ -81,7 +81,7 @@ pub struct Raised {
 
 impl Raised {
     pub fn default_path() -> PathBuf {
-        dirs::config_dir().unwrap_or_default().join("Alien Cockpit OSS").join("raised.json")
+        crate::paths::state_dir().join("raised.json")
     }
 
     pub fn is_empty(&self) -> bool {

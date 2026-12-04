@@ -343,6 +343,28 @@ pub fn run(io: &mut dyn LightIo, s: &LightingSettings, p: &PowerState, prev: Sho
 }
 
 /// The real pointer and screen (Windows).
+/// The real pointer: Windows' cursor; on Linux the X server's in an X11 session, and on Wayland (which keeps the
+/// pointer's position from programs) mouse and touchpad motion added up ([`crate::evdev::sys::EvdevPointer`],
+/// approximate, no screen colour; needs the `input` group).
+pub fn system_pointer() -> Result<Box<dyn PointerSource>, String> {
+    #[cfg(windows)]
+    {
+        Ok(Box::new(win::WinPointer::new()))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match crate::x11::session() {
+            crate::x11::Session::X11 => Ok(Box::new(crate::x11::X11Pointer::open()?)),
+            crate::x11::Session::Wayland => Ok(Box::new(crate::evdev::sys::EvdevPointer::open()?)),
+            crate::x11::Session::None => Err("mouse paint needs a graphical session (no DISPLAY or WAYLAND_DISPLAY here)".into()),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Err("mouse paint runs on Windows and Linux".into())
+    }
+}
+
 #[cfg(windows)]
 pub mod win {
     use super::{PointerSource, Screen};

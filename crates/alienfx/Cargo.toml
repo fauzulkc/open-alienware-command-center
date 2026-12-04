@@ -19,8 +19,13 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 serde_json.workspace = true
+# The fixture trees (sysfs as Linux shows the x17 R2) live with the hardware crate.
+wiregent-hw = { path = "../hw" }
 
 [[example]]
 name = "probe"

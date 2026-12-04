@@ -1,0 +1,27 @@
+# Alien Cockpit OSS: access without root to what it reads and changes on an Alienware laptop.
+#
+# Install (the .deb does all but the last step; `cockpit udev-rules` prints this file):
+#   sudo install -m 644 70-alien-cockpit.rules /etc/udev/rules.d/
+#   sudo install -m 644 alien-cockpit-tmpfiles.conf /etc/tmpfiles.d/alien-cockpit.conf
+#   sudo groupadd --system -f alien-cockpit
+#   sudo udevadm control --reload && sudo udevadm trigger && sudo systemd-tmpfiles --create
+#   sudo usermod -aG alien-cockpit "$USER"        # then sign out and in again
+#
+# Nothing here changes a setting: it only says who may. Alien Cockpit still checks every change itself (the
+# verified model and BIOS, only modes and fans the driver lists, fan boost 0-100, at most 5 changes a second).
+
+# Lighting: the x17 R2's AlienFX keyboard (Darfon 0D62:CABC) and zone controller (187C:0550), for the person
+# signed in at the seat (systemd-logind's uaccess), like OpenRGB's rules. Only these two devices.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d62", ATTRS{idProduct}=="cabc", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="187c", ATTRS{idProduct}=="0550", TAG+="uaccess"
+
+# Thermal modes: the alienware-wmi driver's platform profile, writable by the alien-cockpit group.
+ACTION=="add|change", SUBSYSTEM=="platform-profile", ATTR{name}=="alienware-wmi", RUN+="/bin/chgrp alien-cockpit /sys%p/profile", RUN+="/bin/chmod g+w /sys%p/profile"
+
+# Fan boost: the alienware-wmi hwmon device's fanN_boost files (Linux 6.15+), writable by the same group.
+ACTION=="add|change", SUBSYSTEM=="hwmon", ATTR{name}=="alienware_wmi", RUN+="/bin/sh -c 'chgrp alien-cockpit /sys%p/fan*_boost; chmod g+w /sys%p/fan*_boost'"
+
+# Optional, off by default: CPU power from the RAPL energy counters. Linux keeps them to root since 5.10
+# because fine-grained energy readings can leak secrets (PLATYPUS, CVE-2020-8694); turn this on only if you
+# accept that for the people in the alien-cockpit group.
+#SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c 'chgrp alien-cockpit /sys%p/energy_uj; chmod g+r /sys%p/energy_uj'"

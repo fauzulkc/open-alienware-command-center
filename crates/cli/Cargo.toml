@@ -11,6 +11,10 @@ license.workspace = true
 name = "cockpit"
 path = "src/main.rs"
 
+[features]
+# Linux: the screen mirror on Wayland (ScreenCast portal + PipeWire).
+wayland = ["cockpit-core/wayland"]
+
 [dependencies]
 cockpit-core = { path = "../cockpit-core" }
 wiregent-hw = { path = "../hw" }

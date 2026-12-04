@@ -10,7 +10,10 @@ export interface Fan { id: number; sensor: number | null; rpm: number | null; ma
 export interface Alert { kind: string; fan?: number; rpm?: number; name?: string; sensor?: number; peak_c?: number }
 export interface Snapshot { t_ms: number; sensors: Sensor[]; fans: Fan[]; profile: number | null; profile_name: string | null; alerts: Alert[] }
 export interface Power { cpuPackageW: number | null; cpuCoresW: number | null; cpuPerformancePct: number | null }
-export interface Status { source: Source | null; snapshot: Snapshot | null; lists: { profiles: string[]; fans: string[]; sensors: string[] } | null; power: Power | null; error: string | null; ageMs: number | null; energySaver?: boolean | null; elevated?: boolean }
+/** The app runs on Linux (WebKitGTK's user agent says so); words and controls that are Windows' change. */
+export const onLinux = typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+
+export interface Status { source: Source | null; snapshot: Snapshot | null; lists: { profiles: string[]; fans: string[]; sensors: string[] } | null; power: Power | null; error: string | null; ageMs: number | null; energySaver?: boolean | null; elevated?: boolean; platform?: 'windows' | 'linux' }
 export interface Proc { name: string; value: number; count: number }
 export interface Top { cpu: Proc[]; ram: Proc[]; gpu: Proc[]; disk: Proc[] }
 export interface Point { t: number; at: number; cpu_c: number | null; gpu_c: number | null; cpu_w: number | null; fans: (number | null)[]; profile: string | null; ram_gb: number; cpu_pct: number; gpu_pct: number | null; net_kbps: number | null; top: Top }
@@ -326,7 +329,7 @@ const applied = (text: string) => ({ ok: true, at: Date.now(), text });
 // ---------------------------------------------------------------- demo day and night (browser only)
 // The app reckons the sun in Rust (cockpit-core's daylight.rs, NOAA's equations); the preview uses this shorter
 // approximation, good to a few minutes, so the page can be worked on without the laptop.
-const DEMO_CITIES: Record<string, [number, number]> = { Dhaka: [23.81, 90.41], London: [51.51, -0.13], 'New York': [40.71, -74.01], Tokyo: [35.68, 139.69], Sydney: [-33.87, 151.21], Reykjavik: [64.15, -21.94], Singapore: [1.35, 103.82] };
+const DEMO_CITIES: Record<string, [number, number]> = { London: [51.51, -0.13], 'New York': [40.71, -74.01], Tokyo: [35.68, 139.69], Sydney: [-33.87, 151.21], 'Reykjavík': [64.15, -21.94], Singapore: [1.35, 103.82], 'Cape Town': [-33.92, 18.42], 'Tromsø': [69.65, 18.96] };
 function demoElevation(ms: number, lat: number, lon: number): number {
   const d = ms / 86_400_000 - 10_957.5; // days from J2000
   const rad = Math.PI / 180;
@@ -343,7 +346,7 @@ function demoElevation(ms: number, lat: number, lon: number): number {
 }
 function demoToday(d: DaylightSettings): { today: SunToday; cities: string[] } {
   const [lat, lon, name, from] = d.place === 'custom' ? [d.lat, d.lon, `${d.lat.toFixed(2)}°, ${d.lon.toFixed(2)}°`, 'custom' as const]
-    : DEMO_CITIES[d.place] ? [...DEMO_CITIES[d.place], d.place, 'city' as const] : [...DEMO_CITIES.Dhaka, 'Dhaka', 'zone' as const];
+    : DEMO_CITIES[d.place] ? [...DEMO_CITIES[d.place], d.place, 'city' as const] : [...DEMO_CITIES.London, 'London', 'zone' as const];
   const share = (el: number) => { const x = Math.min(1, Math.max(0, (el + 6) / 12)); return x * x * (3 - 2 * x); };
   const pct = (el: number) => Math.round(d.night + (d.day - d.night) * share(el));
   const now = Date.now();
@@ -365,7 +368,7 @@ function demoToday(d: DaylightSettings): { today: SunToday; cities: string[] } {
   const sunrise = cross(-0.833, true), sunset = cross(-0.833, false);
   return {
     today: {
-      place: { name, lat, lon, from, ...(from === 'zone' ? { zone: 'Bangladesh Standard Time' } : {}) },
+      place: { name, lat, lon, from, ...(from === 'zone' ? { zone: 'GMT Standard Time' } : {}) },
       now, nowPct: pct(el), elevation: el, phase: el >= 6 ? 'day' : el <= -6 ? 'night' : demoElevation(now + 300_000, lat, lon) > el ? 'dawn' : 'dusk',
       dayStart, offsetS, dawn: cross(-6, true), sunrise, noon: noonPt[0], sunset, dusk: cross(-6, false), noonElevation: noonPt[2],
       dayMin: sunrise && sunset ? Math.round((sunset - sunrise) / 60_000) : noonPt[2] > 0 ? 1440 : 0, curve,

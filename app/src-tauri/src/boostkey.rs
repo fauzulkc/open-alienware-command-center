@@ -40,15 +40,42 @@ pub mod win {
             elevated
         }
     }
+}
 
-    /// Listens on this thread forever (Raw Input, read-only): calls `on_press` for each key-down of the boost
-    /// key, and hands every key-down (make code, flags) to `on_key` (the reactive glow).
-    pub fn listen(mut on_press: impl FnMut() + 'static, mut on_key: impl FnMut(u16, u16) + 'static) -> anyhow::Result<()> {
-        cockpit_core::keyinput::win::listen("AlienCockpitBoostKey", move |make, flags| {
-            if make == super::SCANCODE {
-                on_press();
-            }
-            on_key(make, flags);
-        })
+/// Listens for key-downs forever, read-only: `on_press` for the boost key, `on_key(make, flags)` for every
+/// key (Raw Input on Windows; the input devices on Linux, as set-1 codes).
+#[cfg(any(windows, target_os = "linux"))]
+pub fn listen(mut on_press: impl FnMut() + 'static, mut on_key: impl FnMut(u16, u16) + 'static) -> anyhow::Result<()> {
+    cockpit_core::keyinput::listen_system("AlienCockpitBoostKey", move |make, flags| {
+        if make == SCANCODE {
+            on_press();
+        }
+        on_key(make, flags);
+    })
+}
+
+/// Whether the window in front runs elevated (Windows); never on Linux (no such split there).
+pub fn foreground_elevated() -> bool {
+    #[cfg(windows)]
+    {
+        win::foreground_elevated()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Whether AWCC's key listener runs (Windows); it never does on Linux.
+pub fn awcc_running() -> bool {
+    #[cfg(windows)]
+    {
+        let mut s = sysinfo::System::new();
+        s.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        s.processes().values().any(|p| p.name().to_string_lossy().eq_ignore_ascii_case("AWCC.UCSubAgent.exe"))
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }

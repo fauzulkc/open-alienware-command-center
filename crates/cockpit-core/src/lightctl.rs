@@ -863,14 +863,18 @@ pub fn describe<const N: usize>(steps: &[Step<N>]) -> Vec<String> {
         .collect()
 }
 
-/// The real devices: the keyboard and zone controller found by the read-only probe, AWCC paused with
-/// `NtSuspendProcess`, AWCC's look from a copy of its database. Windows only; elsewhere every write is
-/// refused.
+/// The real devices. Windows: the keyboard and zone controller found by the read-only probe, AWCC paused with
+/// `NtSuspendProcess`, AWCC's look from a copy of its database. Linux: the same devices as hidraw nodes
+/// (`alienfx::hidraw`, written through `alienfx::device::HidrawDevice`); there is no AWCC to pause or read.
+/// Elsewhere every write is refused.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemIo;
 
-/// Why there is no device here.
-pub const WINDOWS_ONLY: &str = "lighting writes are Windows only";
+/// Why there is no device here (a system that is neither Windows nor Linux).
+pub const WINDOWS_ONLY: &str = "lighting writes are Windows and Linux only";
+
+/// Why AWCC's look can't be read on Linux.
+pub const NO_AWCC: &str = "AWCC doesn't run on Linux: its looks live in its Windows database, so there's none to read or restore here (the keyboard keeps what it shows until something writes it)";
 
 impl LightIo for SystemIo {
     fn keyboard(&mut self) -> Result<Box<dyn LightDevice>, String> {
@@ -878,7 +882,11 @@ impl LightIo for SystemIo {
         {
             Ok(Box::new(alienfx::device::HidDevice::open(alienfx::ApiVersion::V5)?))
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            Ok(Box::new(alienfx::device::HidrawDevice::open(alienfx::ApiVersion::V5)?))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             Err(WINDOWS_ONLY.into())
         }
@@ -892,7 +900,14 @@ impl LightIo for SystemIo {
             }
             Ok(Some(Box::new(alienfx::device::HidDevice::open(alienfx::ApiVersion::V4)?)))
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            if alienfx::device::HidrawDevice::find(alienfx::ApiVersion::V4).is_none() {
+                return Ok(None);
+            }
+            Ok(Some(Box::new(alienfx::device::HidrawDevice::open(alienfx::ApiVersion::V4)?)))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             Ok(None)
         }
@@ -910,7 +925,7 @@ impl LightIo for SystemIo {
         }
         #[cfg(not(windows))]
         {
-            Err("AWCC's lighting is read on Windows only".into())
+            Err(NO_AWCC.into())
         }
     }
 
@@ -925,11 +940,29 @@ impl LightIo for SystemIo {
                 Err(e) => DeviceStatus { error: Some(e), ..Default::default() },
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            detect_linux(std::path::Path::new("/"))
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             DeviceStatus { error: Some(WINDOWS_ONLY.into()), ..Default::default() }
         }
     }
+}
+
+/// Which lighting devices Linux shows under `root` (sysfs only; no node is opened), and whether this user
+/// may write the keyboard's node.
+pub fn detect_linux(root: &std::path::Path) -> DeviceStatus {
+    let all = alienfx::hidraw::enumerate(root);
+    let has = |v| all.iter().any(|i| i.api == Some(v) && i.error.is_none());
+    let keyboard = has(alienfx::ApiVersion::V5);
+    let error = match all.iter().find(|i| i.api == Some(alienfx::ApiVersion::V5)) {
+        None => Some("no AlienFX keyboard among the hidraw devices (/sys/class/hidraw)".to_string()),
+        Some(i) if std::fs::OpenOptions::new().read(true).write(true).open(&i.node).is_err() => Some(format!("{} isn't writable by this user: install packaging/linux/70-alien-cockpit.rules, then unplug or reboot", i.node.display())),
+        Some(_) => None,
+    };
+    DeviceStatus { keyboard, zones: has(alienfx::ApiVersion::V4), zones_visible: false, error }
 }
 
 /// Test devices: a fake keyboard (and optionally zone controller), a counting pauser and a given AWCC
@@ -1453,5 +1486,23 @@ mod tests {
         assert_eq!(v["settings"]["mode"], "custom");
         let none = serde_json::to_value(status(&LightingSettings::default(), None, DeviceStatus::default(), None)).unwrap();
         assert!(none["awcc"].is_null() && none.get("lastApply").is_none());
+    }
+}
+
+#[cfg(test)]
+mod linux_detect_tests {
+    use super::*;
+    use wiregent_hw::sysfs::tree::{fixtures, Tree};
+
+    #[test]
+    fn the_x17_trees_devices_are_seen_and_an_unwritable_node_is_said() {
+        let t = Tree::from_text(fixtures::X17_R2);
+        let d = detect_linux(t.root());
+        assert!(d.keyboard && d.zones, "{d:?}");
+        assert!(d.error.as_deref().is_some_and(|e| e.contains("hidraw1") && e.contains("70-alien-cockpit.rules")), "{d:?}");
+        t.put("dev/hidraw1", "");
+        assert_eq!(detect_linux(t.root()).error, None, "a writable node");
+        let none = detect_linux(Tree::new().root());
+        assert!(!none.keyboard && none.error.is_some_and(|e| e.contains("no AlienFX keyboard")));
     }
 }

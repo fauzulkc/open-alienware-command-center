@@ -14,6 +14,7 @@ pub fn after_pid(args: &[String]) -> Option<u32> {
 
 /// Whether to ask for admin at start: the person wants live readings, this copy isn't admin, there's no
 /// service to read through, and this copy isn't already the result of a restart (no asking twice).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn should_ask(want: bool, elevated: bool, service: bool, restarted: bool) -> bool {
     want && !elevated && !service && !restarted
 }

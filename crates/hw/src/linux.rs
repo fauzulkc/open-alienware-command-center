@@ -70,6 +70,21 @@
 //! Each fan's sensor comes from the lowest bit of `pwmN_auto_channels_temp`; without it, CPU fans follow
 //! 0x01 and GPU fans 0x06 (what the x17 R2's GetFanSensors reports).
 //!
+//! # Without the AWCC driver parts (older kernels, other models)
+//!
+//! Readings don't need the AWCC parts: when the driver gives no CPU temperature the CPU package's comes from
+//! `coretemp` / `k10temp` (as sensor 0x01), and the GPU's from a kernel GPU driver's hwmon or, for the NVIDIA
+//! driver, NVML (as 0x06), asked only while the GPU is awake (asking wakes it; asleep it reads as no value,
+//! never as stale). Thermal modes and fan boost then report "not supported on this kernel" ([`Support`])
+//! instead of failing at the write.
+//!
+//! # G-Mode on the x17
+//!
+//! The driver's DMI table gives the x17 (and so the x17 R2) the generic quirks, without G-Mode: `performance`
+//! is Full Speed (0xA4) and G-Mode isn't offered. Alien Cockpit keeps that default and never sets
+//! `force_gmode`; a person who wants G-Mode can boot with `alienware_wmi.force_gmode=1`, and then
+//! `performance` is G-Mode (read back from debugfs, the command line or modprobe.d, as above).
+//!
 //! # Boost scale
 //!
 //! The driver's 0..=255 is the firmware's raw boost, the same unit the Windows path writes. Values above 100
@@ -163,10 +178,45 @@ fn default_sensor(fan: u8) -> Option<u8> {
 }
 
 #[derive(Debug, Clone)]
+enum TempSource {
+    /// A `tempN_input` file (the AWCC hwmon, coretemp, k10temp, amdgpu, nouveau).
+    File(PathBuf),
+    /// The NVIDIA GPU through NVML, asked only while it's awake.
+    Nvml,
+}
+
+#[derive(Debug, Clone)]
 struct TempChannel {
     id: u8,
+    source: TempSource,
+    /// The AWCC hwmon's channel number (bit `n - 1` of a fan's `pwmN_auto_channels_temp`); 0 for fallbacks.
     n: u32,
 }
+
+/// A temperature read: a value, the GPU asleep (no value, not stale), or nothing.
+enum Temp {
+    C(i32),
+    Asleep,
+    Missing,
+}
+
+/// What this kernel lets Alien Cockpit do here, with the reason when it can't.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Support {
+    /// Thermal modes: `Ok` when the driver lists AWCC profiles, else why not.
+    pub modes: Result<(), String>,
+    /// Fan boost: `Ok` when every fan has a `fanN_boost` file, else why not.
+    pub boost: Result<(), String>,
+    /// Whether this user may write them now (root, or the udev rule and its group).
+    pub writable: Result<(), String>,
+    /// Where the readings come from, in words.
+    pub readings: String,
+}
+
+/// Why thermal modes aren't available, when the driver offers none for this model.
+pub const NO_MODES: &str = "thermal modes aren't supported on this kernel: the alienware-wmi driver gives this laptop no AWCC platform profile (it needs a kernel whose alienware-wmi lists this model; 6.15 or later is recommended)";
+/// Why fan readings and boost aren't available on an older kernel.
+pub const NO_FAN_HWMON: &str = "fan readings and boost aren't supported on this kernel: the alienware-wmi driver has no hwmon device for this laptop (AWCC hwmon and fanN_boost arrived in Linux 6.15)";
 
 #[derive(Debug, Clone)]
 struct FanChannel {
@@ -185,6 +235,9 @@ pub struct LinuxSysfs {
     hwmon: Option<PathBuf>,
     temps: Vec<TempChannel>,
     fan_channels: Vec<FanChannel>,
+    root: PathBuf,
+    #[cfg(target_os = "linux")]
+    nvml: Option<Result<crate::nvml::Nvml, String>>,
     discovery: Discovery,
     notes: Vec<String>,
     limit: RateLimit,
@@ -322,7 +375,7 @@ impl LinuxSysfs {
                     }
                 };
                 match id.filter(|id| !temps.iter().any(|t| t.id == *id)) {
-                    Some(id) => temps.push(TempChannel { id, n }),
+                    Some(id) => temps.push(TempChannel { id, source: TempSource::File(h.join(format!("temp{n}_input"))), n }),
                     None => notes.push(format!("temp{n} skipped: no AWCC id for it")),
                 }
             }
@@ -355,8 +408,32 @@ impl LinuxSysfs {
                 fan_channels.push(FanChannel { id, n, max_rpm });
             }
         }
-        if pp.is_none() && hwmon.is_none() {
-            bail!("the alienware-wmi driver isn't loaded or doesn't support this machine: no `{PLATFORM_PROFILE_NAME}` platform profile and no `{HWMON_NAME}` hwmon device under {}", root.join("sys").display());
+        // Temperatures the AWCC hwmon didn't give: the CPU package from coretemp / k10temp, the GPU from a
+        // kernel GPU driver or NVML.
+        if !temps.iter().any(|t| t.id == 0x01) {
+            if let Some((driver, input)) = crate::sysfs::hwmon::cpu_package(root) {
+                notes.push(format!("CPU temperature (0x01) from {driver}"));
+                temps.push(TempChannel { id: 0x01, source: TempSource::File(input), n: 0 });
+            }
+        }
+        if !temps.iter().any(|t| t.id == 0x06) {
+            if let Some((driver, input)) = crate::sysfs::hwmon::gpu(root) {
+                notes.push(format!("GPU temperature (0x06) from {driver}"));
+                temps.push(TempChannel { id: 0x06, source: TempSource::File(input), n: 0 });
+            } else if crate::sysfs::pci::nvidia_gpu(root).is_some() {
+                notes.push("GPU temperature (0x06) from NVML, read only while the GPU is awake".into());
+                temps.push(TempChannel { id: 0x06, source: TempSource::Nvml, n: 0 });
+            }
+        }
+        temps.sort_by_key(|t| t.id);
+        if pp.is_none() && hwmon.is_none() && temps.is_empty() {
+            bail!("no readings here: the alienware-wmi driver isn't loaded or doesn't support this machine (no `{PLATFORM_PROFILE_NAME}` platform profile, no `{HWMON_NAME}` hwmon device under {}), and there's no coretemp or k10temp either", root.join("sys").display());
+        }
+        if pp.is_none() {
+            notes.push(NO_MODES.into());
+        }
+        if hwmon.is_none() {
+            notes.push(NO_FAN_HWMON.into());
         }
         let fans: Vec<u8> = fan_channels.iter().map(|f| f.id).collect();
         let sensors: Vec<u8> = temps.iter().map(|t| t.id).collect();
@@ -371,6 +448,9 @@ impl LinuxSysfs {
             hwmon,
             temps,
             fan_channels,
+            root: root.to_path_buf(),
+            #[cfg(target_os = "linux")]
+            nvml: None,
             discovery,
             notes,
             limit: RateLimit::default(),
@@ -431,7 +511,7 @@ impl LinuxSysfs {
     /// The `fanN_boost` file of a reported fan, or why there is none.
     fn boost_file(&self, fan: u8) -> Result<PathBuf> {
         let ch = self.fan(fan).ok_or_else(|| anyhow!("fan 0x{fan:02X} isn't one this machine reported"))?;
-        let h = self.hwmon.as_ref().ok_or_else(|| anyhow!("no `{HWMON_NAME}` hwmon device"))?;
+        let h = self.hwmon.as_ref().ok_or_else(|| anyhow!("{NO_FAN_HWMON}"))?;
         let p = h.join(format!("fan{}_boost", ch.n));
         if !p.is_file() {
             bail!("the alienware-wmi driver offers no fan boost for fan 0x{fan:02X} here: {} is missing (fanN_boost arrived in kernel 6.15; an older kernel, or a driver without AWCC hwmon support on this model, can't set fan boost)", p.display());
@@ -448,12 +528,67 @@ impl LinuxSysfs {
         decode_rpm(u32::try_from(v).ok()?, ch.max_rpm)
     }
 
-    fn read_temp(&self, ch: &TempChannel) -> Option<i32> {
-        let milli = read_num(&self.hwmon.as_ref()?.join(format!("temp{}_input", ch.n)))?;
-        if milli < 0 {
-            return None;
+    fn read_temp(&mut self, ch: &TempChannel) -> Temp {
+        match &ch.source {
+            TempSource::File(p) => {
+                let Some(milli) = read_num(p).filter(|m| *m >= 0) else { return Temp::Missing };
+                u32::try_from((milli + 500) / 1000).ok().and_then(decode_temp).map_or(Temp::Missing, Temp::C)
+            }
+            TempSource::Nvml => {
+                if crate::sysfs::pci::nvidia_asleep(&self.root) == Some(true) {
+                    return Temp::Asleep;
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    match self.nvml.get_or_insert_with(crate::nvml::Nvml::open) {
+                        Ok(n) => n.read().temp_c.and_then(decode_temp).map_or(Temp::Missing, Temp::C),
+                        Err(_) => Temp::Missing,
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    Temp::Missing
+                }
+            }
         }
-        decode_temp(u32::try_from((milli + 500) / 1000).ok()?)
+    }
+
+    /// What this kernel lets Alien Cockpit do here.
+    pub fn support(&self) -> Support {
+        let modes = if self.pp.is_none() {
+            Err(NO_MODES.to_string())
+        } else if self.profiles.is_empty() {
+            Err("the alienware-wmi platform profile lists no AWCC mode Alien Cockpit knows".to_string())
+        } else {
+            Ok(())
+        };
+        let boost = match &self.hwmon {
+            None => Err(NO_FAN_HWMON.to_string()),
+            Some(_) if self.fan_channels.is_empty() => Err("the alienware-wmi hwmon device lists no fans".to_string()),
+            Some(_) => self.fan_channels.iter().map(|f| self.boost_file(f.id).map(|_| ())).find(|r| r.is_err()).unwrap_or(Ok(())).map_err(|e| e.to_string()),
+        };
+        let mut files: Vec<PathBuf> = self.pp.iter().map(|(p, _)| p.clone()).collect();
+        files.extend(self.fan_channels.iter().filter_map(|f| self.boost_file(f.id).ok()));
+        let writable = if files.is_empty() {
+            Err("nothing here can be changed".to_string())
+        } else {
+            match files.iter().find(|p| !crate::sysfs::writable(p)) {
+                Some(p) => Err(format!("{} isn't writable by this user: run as root, or install packaging/linux/70-alien-cockpit.rules and join the alien-cockpit group", p.display())),
+                None => Ok(()),
+            }
+        };
+        let mut from: Vec<String> = Vec::new();
+        if self.hwmon.is_some() && !self.fan_channels.is_empty() {
+            from.push("fans from alienware_wmi".into());
+        }
+        for t in &self.temps {
+            let what = match &t.source {
+                TempSource::Nvml => "NVML".to_string(),
+                TempSource::File(p) => p.parent().and_then(|d| read_trim(&d.join("name"))).unwrap_or_else(|| "hwmon".into()),
+            };
+            from.push(format!("{} from {what}", sensor_name(t.id)));
+        }
+        Support { modes, boost, writable, readings: if from.is_empty() { "none".into() } else { from.join(", ") } }
     }
 
     /// Writes `level` to a fan's boost file. No gates here: the callers hold them.
@@ -489,14 +624,22 @@ impl Machine for LinuxSysfs {
         let mut alerts = Vec::new();
         let mut temps = BTreeMap::new();
         let mut sensors = Vec::new();
-        for ch in &self.temps {
+        for ch in self.temps.clone() {
             let s = ch.id;
-            let c = self.read_temp(ch);
-            if let Some(v) = c {
-                temps.insert(s, v);
-                self.last_valid.insert(s, t_ms);
-                self.stale_reported.insert(s, false);
-            }
+            let c = match self.read_temp(&ch) {
+                Temp::C(v) => {
+                    temps.insert(s, v);
+                    self.last_valid.insert(s, t_ms);
+                    self.stale_reported.insert(s, false);
+                    Some(v)
+                }
+                // Asleep isn't a fault: no value, and the staleness clock starts again.
+                Temp::Asleep => {
+                    self.last_valid.insert(s, t_ms);
+                    None
+                }
+                Temp::Missing => None,
+            };
             let stale = t_ms.saturating_sub(*self.last_valid.get(&s).unwrap_or(&started)) >= STALE_MS;
             if stale && !self.stale_reported.get(&s).copied().unwrap_or(false) {
                 self.stale_reported.insert(s, true);
@@ -530,6 +673,9 @@ impl Machine for LinuxSysfs {
     }
 
     fn set_profile(&mut self, profile: u8, now_ms: u64) -> Result<ModeChange> {
+        if self.pp.is_none() {
+            bail!("{NO_MODES}");
+        }
         if !self.machine_ok() {
             bail!("this laptop's model or BIOS isn't one the firmware map was verified on, so modes stay read-only");
         }
@@ -605,6 +751,23 @@ impl Machine for LinuxSysfs {
             }
         }
         errors
+    }
+
+    fn support_notes(&self) -> Vec<String> {
+        let s = self.support();
+        let mut out = vec![format!("readings: {}", s.readings)];
+        for (what, r) in [("thermal modes", &s.modes), ("fan boost", &s.boost)] {
+            if let Err(e) = r {
+                out.push(if e.starts_with(what) || e.starts_with("fan readings") { e.clone() } else { format!("{what}: {e}") });
+            }
+        }
+        if s.modes.is_ok() || s.boost.is_ok() {
+            if let Err(e) = &s.writable {
+                out.push(format!("changes: {e}"));
+            }
+        }
+        out.extend(self.notes.iter().filter(|n| !n.starts_with("thermal modes") && !n.starts_with("fan readings")).cloned());
+        out
     }
 
     fn apply_emergency(&mut self, e: Emergency, person: &BTreeMap<u8, u8>) -> Vec<String> {
@@ -944,6 +1107,45 @@ mod tests {
         assert_eq!(m.discovery().fan_sensor, BTreeMap::from([(0x32, 0x01), (0x33, 0x06), (0x3B, 0x01), (0x3C, 0x06)]));
         assert!(m.notes().iter().any(|n| n.contains("mapped by x17 R2 index")));
         assert_eq!(m.snapshot(0).sensors[0].celsius, Some(100));
+    }
+
+    #[test]
+    fn the_x17_fixture_tree_supports_everything() {
+        use crate::sysfs::tree::{fixtures, Tree as FixtureTree};
+        let t = FixtureTree::from_text(fixtures::X17_R2);
+        let mut m = LinuxSysfs::open(t.root()).unwrap().with_wait(|_| {});
+        let s = m.support();
+        assert_eq!((s.modes.clone(), s.boost.clone(), s.writable.clone()), (Ok(()), Ok(()), Ok(())), "{s:?}");
+        assert_eq!(s.readings, "fans from alienware_wmi, CPU from alienware_wmi, GPU from alienware_wmi");
+        let snap = m.snapshot(0);
+        assert_eq!(snap.sensors.iter().map(|x| x.celsius).collect::<Vec<_>>(), vec![Some(86), Some(52)], "the firmware's sensors win over coretemp");
+        assert_eq!(snap.fans.len(), 4);
+        assert!(m.set_profile(0xA1, 0).unwrap().confirmed);
+        assert_eq!(t.get("sys/class/platform-profile/platform-profile-0/profile"), "balanced-performance");
+    }
+
+    #[test]
+    fn an_older_kernel_reads_coretemp_and_says_modes_are_not_supported() {
+        use crate::sysfs::tree::{fixtures, Tree as FixtureTree};
+        let t = FixtureTree::from_text(fixtures::X17_R2_OLD_KERNEL);
+        let mut m = LinuxSysfs::open(t.root()).unwrap().with_wait(|_| {});
+        assert!(m.profiles().is_empty() && m.fans().is_empty());
+        let s = m.support();
+        assert_eq!(s.modes, Err(NO_MODES.to_string()));
+        assert_eq!(s.boost, Err(NO_FAN_HWMON.to_string()));
+        assert_eq!(s.readings, "CPU from coretemp, GPU from NVML");
+        let before = t.contents();
+        let e = m.set_profile(0xA0, 0).unwrap_err().to_string();
+        assert!(e.contains("aren't supported on this kernel"), "{e}");
+        assert!(m.set_fan_boost(0x32, 50, 0).unwrap_err().to_string().contains("isn't one this machine reported"));
+        assert_eq!(t.contents(), before, "nothing written");
+        // The GPU is asleep (runtime suspended): no value, and never stale.
+        for i in 0..=40 {
+            let snap = m.snapshot(i * 1_000);
+            assert_eq!(snap.sensors.iter().map(|x| (x.id, x.celsius, x.stale)).collect::<Vec<_>>(), vec![(0x01, Some(71), false), (0x06, None, false)]);
+            assert!(snap.alerts.is_empty(), "{:?}", snap.alerts);
+        }
+        assert!(m.notes().iter().any(|n| n.contains("from coretemp")));
     }
 
     #[test]

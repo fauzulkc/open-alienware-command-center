@@ -40,7 +40,8 @@ const SENSOR_GPU: u8 = 0x06;
 #[command(name = "cockpit", version, about = "Alien Cockpit OSS from the command line: readings, thermal modes, fan boost, the emergency fan rule, the daily log and settings.")]
 pub struct Cli {
     /// Where readings come from and changes go: auto (the hardware service, else direct when elevated; on
-    /// Linux the alienware-wmi driver), service, direct, linux, or demo (the recorded x17 R2 capture).
+    /// Linux the alienware-wmi driver, with coretemp and NVML for what it lacks), service, direct, linux, or
+    /// demo (the recorded x17 R2 capture).
     #[arg(long, global = true, default_value = "auto", value_parser = ["auto", "service", "direct", "linux", "demo"])]
     pub backend: String,
     /// Machine-readable output: one JSON document per line.
@@ -85,8 +86,9 @@ pub enum Cmd {
         #[arg(long, value_name = "N")]
         count: Option<u64>,
     },
-    /// CPU and GPU clocks now, like CPU-Z and GPU-Z (Windows only): each core's running clock (P- and
-    /// E-cores), and the NVIDIA GPU's core and memory clocks, power state, power, load and temperature.
+    /// CPU and GPU clocks now, like CPU-Z and GPU-Z: each core's running clock (P- and E-cores), and the
+    /// NVIDIA GPU's core and memory clocks, power state, power, load and temperature. Linux: cpufreq, the RAPL
+    /// counters (root, or the optional udev line) and NVML.
     Clocks {
         /// Leave the NVIDIA GPU out (reading it can wake it from sleep).
         #[arg(long)]
@@ -95,16 +97,18 @@ pub enum Cmd {
         #[arg(long, default_value_t = 1)]
         count: u32,
     },
-    /// Battery wear, disk wear, crashes and hardware errors (Windows only).
+    /// Battery wear, disk wear, crashes and hardware errors. Linux: power_supply, NVMe SMART (wear needs root)
+    /// and the systemd journal.
     Health {
         /// How many days of events to count.
         #[arg(long, default_value_t = 30)]
         days: u32,
     },
-    /// Dell's services against the rules you set (Windows only).
+    /// Dell's services against the rules you set (Windows; on Linux there are none, and it says so).
     Drift,
-    /// Keyboard lighting: AWCC's look, and the keyboard's colours, brightness and effects (writes are Windows
-    /// only). Changes save the app's own lighting settings; they are written when the mode is custom.
+    /// Keyboard lighting: AWCC's look, and the keyboard's colours, brightness and effects (Windows through its
+    /// HID driver, Linux through hidraw). Changes save the app's own lighting settings; they are written when
+    /// the mode is custom.
     Lighting {
         /// Print the reports a command would send, and change nothing (no save, no write).
         #[arg(long, global = true)]
@@ -112,8 +116,11 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: LightingCmd,
     },
-    /// AWCC's game library (Windows only).
+    /// AWCC's game library (Windows; empty elsewhere).
     Games,
+    /// The udev rule that gives Linux users access without root (lighting for the signed-in user; thermal
+    /// modes and fan boost for the alien-cockpit group). Prints it; installing it is yours to do.
+    UdevRules,
     /// The daily log.
     #[command(subcommand)]
     Log(LogCmd),
@@ -523,8 +530,14 @@ fn dispatch(ctx: &mut Ctx, cmd: Cmd) -> R {
         Cmd::Settings(SettingsCmd::Get { key }) => settings_get(ctx, key.as_deref()),
         Cmd::Settings(SettingsCmd::Set { assignment }) => settings_set(ctx, &assignment),
         Cmd::BoostKey(BoostKeyCmd::Target { current, previous }) => boost_key_target(ctx, &current, previous.as_deref()),
+        Cmd::UdevRules => ctx.emit(json!({ "file": "70-alien-cockpit.rules", "rules": UDEV_RULES, "tmpfiles": TMPFILES }), UDEV_RULES),
     }
 }
+
+/// `packaging/linux/70-alien-cockpit.rules`, for `cockpit udev-rules`.
+pub const UDEV_RULES: &str = include_str!("../../../packaging/linux/70-alien-cockpit.rules");
+/// `packaging/linux/alien-cockpit-tmpfiles.conf`.
+pub const TMPFILES: &str = include_str!("../../../packaging/linux/alien-cockpit-tmpfiles.conf");
 
 // ---------------------------------------------------------------- words and JSON shared by the commands
 
@@ -621,8 +634,9 @@ fn info(ctx: &mut Ctx) -> R {
         "verified": verified,
         "profiles": profiles.iter().map(|p| mode_json(*p)).collect::<Vec<_>>(),
         "fans": fans.iter().map(|f| json!({ "id": f, "hex": hex(*f), "zone": zone(*f) })).collect::<Vec<_>>(),
+        "notes": m.support_notes(),
     });
-    let t = format!(
+    let mut t = format!(
         "{:<10}{}\n{:<10}{}\n{:<10}{}\n{:<10}{}\n{:<10}{}\n{:<10}{}\n",
         "Backend",
         m.backend(),
@@ -637,6 +651,9 @@ fn info(ctx: &mut Ctx) -> R {
         "Fans",
         fans.iter().map(|f| zone(*f).map_or(hex(*f), |z| format!("{z} ({})", hex(*f)))).collect::<Vec<_>>().join(", "),
     );
+    for n in m.support_notes() {
+        t.push_str(&format!("{:<10}{n}\n", "Note"));
+    }
     ctx.emit(v, &t)
 }
 
@@ -843,9 +860,9 @@ fn guard(ctx: &mut Ctx, trigger: Option<i32>, count: Option<u64>) -> R {
     }
 }
 
-// ---------------------------------------------------------------- Windows' own records
+// ---------------------------------------------------------------- the system's own records
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn health(ctx: &mut Ctx, days: u32) -> R {
     let h = wiregent_hw::health::read(days);
     let mut t = String::new();
@@ -858,7 +875,8 @@ fn health(ctx: &mut Ctx, days: u32) -> R {
         t.push_str(&format!("Disk        {}: {} used of its rated endurance, {} °C, {} read errors, {} hours on\n", d.name, d.wear_pct.map_or("?".to_string(), |w| format!("{w}%")), n(d.temp_c.map(u64::from)), n(d.read_errors), n(d.power_on_hours)));
     }
     if let Some(e) = &h.events {
-        t.push_str(&format!("Last {} days: {} blue screen(s), {} hardware error report(s), {} unexpected shutdown(s)\n", e.days, e.crashes, e.hardware_errors, e.unexpected_shutdowns));
+        let crashes = if e.system == "linux" { "kernel crash(es)" } else { "blue screen(s)" };
+        t.push_str(&format!("Last {} days: {} {crashes}, {} hardware error report(s), {} unexpected shutdown(s)\n", e.days, e.crashes, e.hardware_errors, e.unexpected_shutdowns));
     }
     for f in &h.findings {
         t.push_str(&format!("Finding: {f}\n"));
@@ -869,7 +887,7 @@ fn health(ctx: &mut Ctx, days: u32) -> R {
     ctx.emit(serde_json::to_value(&h).unwrap_or_default(), &t)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn health(_ctx: &mut Ctx, _days: u32) -> R {
     Err(windows_only("health"))
 }
@@ -911,16 +929,19 @@ pub fn clocks_text(c: &wiregent_hw::clocks::Clocks) -> String {
         t.push_str(&format!("  GPU      {}{}\n", w(p.gpu_w), p.gpu_limit_w.map_or(String::new(), |l| format!(" of {l:.0} W"))));
         match (&p.battery, p.input_w) {
             (Some(b), Some(i)) if !b.on_ac => t.push_str(&format!("  input    {i:.1} W from the battery; not measured {}\n", w(p.rest_w))),
-            (Some(b), _) => t.push_str(&format!("  input    on AC (Windows doesn't report the adapter); charging the battery {:.1} W\n", b.charging_w)),
+            (Some(b), _) => t.push_str(&format!("  input    on AC (the adapter's power isn't reported); charging the battery {:.1} W\n", b.charging_w)),
             (None, _) => t.push_str("  input    no battery reading\n"),
         }
     }
     t
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn clocks(ctx: &mut Ctx, gpu: bool, count: u32) -> R {
+    #[cfg(windows)]
     let mut r = wiregent_hw::clocks::win::ClockReader::new();
+    #[cfg(target_os = "linux")]
+    let mut r = wiregent_hw::clocks::linux::ClockReader::new();
     // The CPU clocks are averages since the last read: give the first one a second.
     ctx.clock.sleep_ms(1_000);
     let mut last = r.read(gpu);
@@ -935,7 +956,7 @@ fn clocks(ctx: &mut Ctx, gpu: bool, count: u32) -> R {
     ctx.emit(serde_json::to_value(&last).unwrap_or_default(), clocks_text(&last).trim_end())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn clocks(_ctx: &mut Ctx, _gpu: bool, _count: u32) -> R {
     Err(windows_only("clocks"))
 }
@@ -952,10 +973,14 @@ fn drift(ctx: &mut Ctx) -> R {
     ctx.emit(json!({ "ok": ok, "drift": d }), &t)
 }
 
+/// Off Windows there are no Dell services to drift: the answer is "nothing to check", not a failure.
 #[cfg(not(windows))]
-fn drift(_ctx: &mut Ctx) -> R {
-    Err(windows_only("drift"))
+fn drift(ctx: &mut Ctx) -> R {
+    ctx.emit(json!({ "ok": true, "drift": [], "note": NO_DELL_SERVICES }), NO_DELL_SERVICES)
 }
+
+/// What `drift` says on Linux.
+pub const NO_DELL_SERVICES: &str = "Dell's services (Alienware Command Center, SupportAssist, Dell Tech Hub) are Windows programs; there are none on this system, so there is nothing to check.";
 
 #[cfg(windows)]
 fn lighting_probe(ctx: &mut Ctx) -> R {
@@ -976,9 +1001,24 @@ fn lighting_probe(ctx: &mut Ctx) -> R {
     ctx.emit(json!({ "hid_interfaces_seen": r.hid_interfaces_seen, "probed_vids": ["187C", "0D62"], "interfaces": list }), &t)
 }
 
+/// The hidraw nodes of the AlienFX vendors, from sysfs (no node is opened).
 #[cfg(not(windows))]
-fn lighting_probe(_ctx: &mut Ctx) -> R {
-    Err(windows_only("lighting probe"))
+fn lighting_probe(ctx: &mut Ctx) -> R {
+    let all = alienfx::hidraw::enumerate(std::path::Path::new("/"));
+    let h = |v: u16| format!("{v:04X}");
+    let list: Vec<Value> = all
+        .iter()
+        .map(|i| json!({ "path": i.node, "vid": h(i.vid), "pid": h(i.pid), "name": i.name, "interface": i.interface, "collections": i.collections.iter().map(|c| json!({ "usage_page": h(c.usage_page), "usage": h(c.usage), "input_len": c.input_len, "output_len": c.output_len, "feature_len": c.feature_len })).collect::<Vec<_>>(), "api": i.api.map(|a| format!("v{}", a.number())), "report_len": i.report_len, "writable": std::fs::OpenOptions::new().read(true).write(true).open(&i.node).is_ok(), "error": i.error }))
+        .collect();
+    let mut t = "AlienFX hidraw devices (187C, 0D62):\n".to_string();
+    for (i, v) in all.iter().zip(&list) {
+        let cols = i.collections.iter().map(|c| format!("{}:{}", h(c.usage_page), h(c.usage))).collect::<Vec<_>>().join(", ");
+        t.push_str(&format!("  {} {}:{} {} [{}]  {}{}{}\n", i.node.display(), h(i.vid), h(i.pid), i.name, cols, i.api.map_or("not a lighting interface".to_string(), |a| format!("API v{}, {}-byte reports", a.number(), i.report_len.unwrap_or(0))), if v["writable"] == true { "" } else { ", not writable by this user (see packaging/linux/70-alien-cockpit.rules)" }, i.error.as_ref().map_or(String::new(), |e| format!(" ({e})"))));
+    }
+    if all.is_empty() {
+        t.push_str("  none found\n");
+    }
+    ctx.emit(json!({ "probed_vids": ["187C", "0D62"], "interfaces": list }), &t)
 }
 
 #[cfg(windows)]
@@ -1001,9 +1041,10 @@ fn lighting_show(ctx: &mut Ctx) -> R {
     ctx.emit(json!({ "devices": devices }), &t)
 }
 
+/// AWCC's look lives in its Windows database: off Windows there's none, and that's the answer.
 #[cfg(not(windows))]
-fn lighting_show(_ctx: &mut Ctx) -> R {
-    Err(windows_only("lighting show"))
+fn lighting_show(ctx: &mut Ctx) -> R {
+    ctx.emit(json!({ "devices": [], "note": lightctl::NO_AWCC }), lightctl::NO_AWCC)
 }
 
 #[cfg(windows)]
@@ -1016,9 +1057,10 @@ fn games(ctx: &mut Ctx) -> R {
     ctx.emit(serde_json::to_value(&g).unwrap_or_default(), &t)
 }
 
+/// AWCC's game library is a Windows file: off Windows the list is empty.
 #[cfg(not(windows))]
-fn games(_ctx: &mut Ctx) -> R {
-    Err(windows_only("games"))
+fn games(ctx: &mut Ctx) -> R {
+    ctx.emit(json!([]), "AWCC's game library is a Windows file; there is none on this system.")
 }
 
 // ---------------------------------------------------------------- lighting control
@@ -1029,10 +1071,10 @@ impl Ctx<'_> {
         self.lights.take().unwrap_or_else(|| Box::new(lightctl::SystemIo))
     }
 
-    /// Writes (and reading AWCC's look) need Windows, unless a test gave the devices.
+    /// Writes need Windows (its HID driver) or Linux (hidraw), unless a test gave the devices.
     fn lights_here(&self) -> R {
-        if self.lights.is_none() && !cfg!(windows) {
-            return Err(Fail::Refused(format!("{}: the keyboard is written through Windows' HID driver", lightctl::WINDOWS_ONLY)));
+        if self.lights.is_none() && !cfg!(any(windows, target_os = "linux")) {
+            return Err(Fail::Refused(lightctl::WINDOWS_ONLY.into()));
         }
         Ok(())
     }
@@ -1211,13 +1253,26 @@ fn shown_by(l: &LightingSettings) -> Shown {
 }
 
 fn awcc_look(io: &mut dyn LightIo) -> Result<lightctl::AwccLook, Fail> {
-    io.awcc().map_err(Fail::Error)?.ok_or_else(|| Fail::Error("AWCC has no active keyboard preset".into()))
+    io.awcc().map_err(|e| if e == lightctl::NO_AWCC { Fail::Refused(e) } else { Fail::Error(e) })?.ok_or_else(|| Fail::Error("AWCC has no active keyboard preset".into()))
 }
 
 fn lighting_restore(ctx: &mut Ctx, dry_run: bool) -> R {
     ctx.lights_here()?;
     let path = ctx.settings_path();
     let mut all = Settings::load_from(&path);
+    // No AWCC off Windows: handing lighting back means Alien Cockpit stops writing; the keyboard keeps its look.
+    if !cfg!(windows) && ctx.lights.is_none() {
+        let mut l = all.lighting.clone();
+        l.mode = Mode::Awcc;
+        let t = "There's no AWCC on this system, so there's no look of its to write back: the mode is awcc, Alien Cockpit writes nothing more, and the keyboard keeps what it shows until something else writes it.";
+        if dry_run {
+            let (v, t) = dry_run_doc(&l, &[], &[], t);
+            return ctx.emit(v, &t);
+        }
+        all.lighting = l.clone();
+        all.save_to(&path).map_err(Fail::Error)?;
+        return ctx.emit(json!({ "settings": l, "awcc": null, "note": lightctl::NO_AWCC }), t);
+    }
     let mut io = ctx.light_io();
     if !dry_run {
         // Before anything else: AWCC resumed once, in case a crash left it paused (see `Pauser::recover`).
@@ -1354,9 +1409,7 @@ fn lighting_reactive(ctx: &mut Ctx, seconds: Option<u64>, dry_run: bool) -> R {
         let v = json!({ "dryRun": true, "simulated": { "presses": script.len(), "keysPerSecond": DRY_KEYS_PER_S, "typingMs": typing_ms, "seconds": secs }, "settings": l.reactive, "summary": sum });
         return ctx.emit(v, &t);
     }
-    if !cfg!(windows) {
-        return Err(Fail::Refused("`cockpit lighting reactive` is Windows only: it reads key presses with Raw Input and writes the keyboard through Windows' HID driver. `--dry-run` simulates it here.".into()));
-    }
+    ctx.lights_here()?;
     let mut l = saved;
     l.reactive.on = true;
     reactive::eligible(&l, &power).map_err(|e| Fail::Refused(format!("{e} (`cockpit lighting mode custom` and `cockpit lighting effect static` set it up)")))?;
@@ -1367,21 +1420,9 @@ fn lighting_reactive(ctx: &mut Ctx, seconds: Option<u64>, dry_run: bool) -> R {
     // Before anything else: AWCC resumed once, in case a crash left it paused (see `Pauser::recover`).
     pauser.recover();
     let (tx, rx) = std::sync::mpsc::channel::<u8>();
-    #[cfg(windows)]
     if listen {
-        std::thread::spawn(move || {
-            let r = cockpit_core::keyinput::win::listen("CockpitReactiveGlow", move |make, flags| {
-                if let Some(id) = cockpit_core::keyinput::led_for(make, flags) {
-                    let _ = tx.send(id);
-                }
-            });
-            if let Err(e) = r {
-                eprintln!("key presses can't be read: {e:#}");
-            }
-        });
+        spawn_key_listener("CockpitReactiveGlow", tx);
     }
-    #[cfg(not(windows))]
-    drop((tx, listen));
     if !ctx.json {
         let until = seconds.map_or("Ctrl+C stops it".to_string(), |s| format!("it stops after {s} s or on Ctrl+C"));
         writeln!(ctx.out, "Reactive glow on: keys warm up as you press them; {until} and the static colours come back.")?;
@@ -1483,18 +1524,13 @@ fn lighting_mouse(ctx: &mut Ctx, seconds: Option<u64>, fps: u32, fade_ms: u64, d
         let text = format!("Dry run: nothing saved, nothing sent. {secs} simulated seconds of a diagonal sweep at up to {fps} writes a second: first picture {} reports, then {} writes, {} reports, {} key colours ({:.1} reports a second). Stopping writes the static colours back: {} reports.", sum.first, sum.frames, sum.reports, sum.keys, sum.reports as f64 / secs as f64, sum.restore.keyboard);
         return ctx.emit(json!({ "dryRun": true, "summary": sum }), &text);
     }
-    if !cfg!(windows) {
-        return Err(Fail::Refused("`cockpit lighting mouse` is Windows only: it reads the mouse pointer and the screen through Windows. `--dry-run` simulates it here.".into()));
-    }
     ctx.lights_here()?;
     mousepaint::eligible(&l, &power, fps, fade_ms, dim).map_err(|e| Fail::Refused(format!("{e} (`cockpit lighting mode custom` sets it up)")))?;
     let mut io = ctx.light_io();
     let pauser = io.pauser();
     pauser.recover();
-    #[cfg(windows)]
-    let mut src: Box<dyn mousepaint::PointerSource> = Box::new(mousepaint::win::WinPointer::new());
-    #[cfg(not(windows))]
-    let mut src: Box<dyn mousepaint::PointerSource> = Box::new(SimPointer(0));
+    // A test's devices get the simulated pointer; the real ones the system's.
+    let mut src: Box<dyn mousepaint::PointerSource> = if ctx.lights.is_some() { Box::new(SimPointer(0)) } else { mousepaint::system_pointer().map_err(Fail::Refused)? };
     if !ctx.json {
         let sc = src.screen();
         let until = seconds.map_or("Ctrl+C stops it".to_string(), |s| format!("it stops after {s} s or on Ctrl+C"));
@@ -1544,21 +1580,12 @@ fn lighting_screen(ctx: &mut Ctx, seconds: Option<u64>, amb: screenmirror::Ambie
         let text = format!("Dry run: nothing saved, nothing sent. {secs} simulated seconds of a moving colour band at up to {fps} writes a second: first picture {} reports, then {} writes, {} reports, {} key colours ({:.1} reports a second). Stopping writes the static colours back: {} reports.", sum.first, sum.frames, sum.reports, sum.keys, sum.reports as f64 / secs as f64, sum.restore.keyboard);
         return ctx.emit(json!({ "dryRun": true, "summary": sum }), &text);
     }
-    if !cfg!(windows) {
-        return Err(Fail::Refused("`cockpit lighting screen` is Windows only: it reads the screen through Windows. `--dry-run` simulates it here.".into()));
-    }
     ctx.lights_here()?;
     screenmirror::eligible(&l, &power, &amb).map_err(|e| Fail::Refused(format!("{e} (`cockpit lighting mode custom` sets it up)")))?;
     let mut io = ctx.light_io();
     let pauser = io.pauser();
     pauser.recover();
-    #[cfg(windows)]
-    let mut src: Box<dyn screenmirror::ScreenSource> = screenmirror::open(gpu).map_err(Fail::Error)?;
-    #[cfg(not(windows))]
-    let mut src: Box<dyn screenmirror::ScreenSource> = {
-        let _ = gpu;
-        Box::new(SimScreen(0))
-    };
+    let mut src: Box<dyn screenmirror::ScreenSource> = if ctx.lights.is_some() { Box::new(SimScreen(0)) } else { system_screen(gpu)? };
     if !ctx.json {
         let (w, h) = src.size();
         let until = seconds.map_or("Ctrl+C stops it".to_string(), |s| format!("it stops after {s} s or on Ctrl+C"));
@@ -1572,6 +1599,34 @@ fn lighting_screen(ctx: &mut Ctx, seconds: Option<u64>, amb: screenmirror::Ambie
     let sum = screenmirror::run(io.as_mut(), &l, &power, prev, l.pause_awcc.then_some(pauser.as_ref()), &amb, &mut GlowClock(&mut *ctx.clock), src.as_mut(), &mut |now| seconds.is_some_and(|s| now.saturating_sub(start) >= s * 1_000)).map_err(Fail::Error)?;
     let t = format!("Screen mirror stopped after {:.1} s: {} screen reads (slowest {} ms), {} writes, {} key colours, {} reports after the first {}. The static colours are back: {}", sum.ran_ms as f64 / 1_000.0, sum.grabs, sum.max_grab_ms, sum.frames, sum.keys, sum.reports, sum.first, sum.restore.text());
     ctx.emit(json!({ "summary": sum }), &t)
+}
+
+/// The system's screen reader, or why there's none (Wayland without the portal build, no session).
+fn system_screen(gpu: bool) -> Result<Box<dyn screenmirror::ScreenSource>, Fail> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        screenmirror::open(gpu).map_err(Fail::Refused)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = gpu;
+        Err(Fail::Refused("the screen is read on Windows and Linux only".into()))
+    }
+}
+
+/// Key-downs, read-only, as LED ids on `tx`, from a thread of their own (Raw Input on Windows, the input
+/// devices on Linux). When keys can't be read it says why once and the effect runs without them.
+fn spawn_key_listener(class: &'static str, tx: std::sync::mpsc::Sender<u8>) {
+    std::thread::spawn(move || {
+        let r = cockpit_core::keyinput::listen_system(class, move |make, flags| {
+            if let Some(id) = cockpit_core::keyinput::led_for(make, flags) {
+                let _ = tx.send(id);
+            }
+        });
+        if let Err(e) = r {
+            eprintln!("key presses can't be read: {e:#}");
+        }
+    });
 }
 
 // ---------------------------------------------------------------- live layers
@@ -1616,28 +1671,13 @@ fn lighting_live(ctx: &mut Ctx, seconds: Option<u64>, o: LiveOverrides) -> R {
         l.clock_on_display_off = true;
     }
     l.validate().map_err(Fail::Refused)?;
-    if !cfg!(windows) {
-        return Err(Fail::Refused("`cockpit lighting live` is Windows only: it reads the clock, the pointer and the screen through Windows.".into()));
-    }
     ctx.lights_here()?;
     let plan = live::plan(&l, &power).ok_or_else(|| Fail::Refused("nothing to run: choose the clock or screen effect, a key-press effect or a mouse interaction (and custom lighting, keyboard on, Static on the keyboard)".into()))?;
     // Key presses for the laser: read-only Raw Input on its own thread, LED ids only.
     let (tx, rx) = std::sync::mpsc::channel::<u8>();
-    #[cfg(windows)]
     if plan.needs_keys() && ctx.lights.is_none() {
-        std::thread::spawn(move || {
-            let r = cockpit_core::keyinput::win::listen("CockpitLiveKeys", move |make, flags| {
-                if let Some(id) = cockpit_core::keyinput::led_for(make, flags) {
-                    let _ = tx.send(id);
-                }
-            });
-            if let Err(e) = r {
-                eprintln!("key presses can't be read: {e:#}");
-            }
-        });
+        spawn_key_listener("CockpitLiveKeys", tx);
     }
-    #[cfg(not(windows))]
-    drop(tx);
     let mut presses = || rx.try_iter().collect::<Vec<u8>>();
     let mut io = ctx.light_io();
     let pauser = io.pauser();
@@ -1650,7 +1690,7 @@ fn lighting_live(ctx: &mut Ctx, seconds: Option<u64>, o: LiveOverrides) -> R {
     ctx.clock.catch_stop();
     let start = ctx.clock.now_ms();
     let prev = shown_by(&l);
-    let text = live::run_windows(io.as_mut(), &l, &power, prev, l.pause_awcc.then_some(pauser.as_ref()), &mut GlowClock(&mut *ctx.clock), Some(&mut presses), None, &mut |now| seconds.is_some_and(|s| now.saturating_sub(start) >= s * 1_000)).map_err(Fail::Error)?;
+    let text = live::run_system(io.as_mut(), &l, &power, prev, l.pause_awcc.then_some(pauser.as_ref()), &mut GlowClock(&mut *ctx.clock), Some(&mut presses), None, &mut |now| seconds.is_some_and(|s| now.saturating_sub(start) >= s * 1_000)).map_err(Fail::Error)?;
     ctx.emit(json!({ "text": text }), &text)
 }
 

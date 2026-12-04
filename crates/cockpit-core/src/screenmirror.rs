@@ -423,6 +423,32 @@ pub fn open(gpu: bool) -> Result<Box<dyn ScreenSource>, String> {
     }
 }
 
+/// A screen reader on Linux: X11's root window in an X11 session ([`crate::x11::X11Screen`]); on Wayland the
+/// ScreenCast portal through PipeWire when this build has it (feature `wayland`, [`crate::wayland`]), else a
+/// plain "not available" (the mirror needs a compositor's permission there). `gpu` has no meaning here.
+#[cfg(target_os = "linux")]
+pub fn open(gpu: bool) -> Result<Box<dyn ScreenSource>, String> {
+    let _ = gpu;
+    match crate::x11::session() {
+        crate::x11::Session::X11 => Ok(Box::new(crate::x11::X11Screen::open()?)),
+        crate::x11::Session::Wayland => wayland_screen(),
+        crate::x11::Session::None => Err("the screen mirror needs a graphical session (no DISPLAY or WAYLAND_DISPLAY here)".into()),
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "wayland"))]
+fn wayland_screen() -> Result<Box<dyn ScreenSource>, String> {
+    Ok(Box::new(crate::wayland::PortalScreen::open()?))
+}
+
+#[cfg(all(target_os = "linux", not(feature = "wayland")))]
+fn wayland_screen() -> Result<Box<dyn ScreenSource>, String> {
+    Err(NO_WAYLAND_CAPTURE.into())
+}
+
+/// Why the mirror can't read a Wayland screen in a build without the ScreenCast portal.
+pub const NO_WAYLAND_CAPTURE: &str = "the screen mirror can't read a Wayland desktop in this build (it reads the screen through the ScreenCast portal and PipeWire, which this build was made without); it works in an X11 session, and the clock and key effects work everywhere";
+
 /// The screen through DXGI Desktop Duplication: the desktop image stays on the graphics card, is copied into a
 /// texture whose mipmaps the card generates (each level the average of the one above), and only a small level
 /// (at least 64 pixels wide: 120 x 67 for a 4K screen) is copied back. When the screen hasn't changed since the

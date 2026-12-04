@@ -90,7 +90,7 @@ warm and peak `#RRGGBB`. Refusals come back as an error string.
 The reactive glow has no command of its own: `lighting_set` with `reactive.on` starts it (custom, static, lit)
 and with it off stops it.
 
-## CLI (`cockpit lighting …`, Windows only for writes; Linux: exit 2)
+## CLI (`cockpit lighting …`: Windows through its HID driver, Linux through hidraw)
 `show` (existing) · `status` · `color <#RRGGBB>` · `group <name> <#RRGGBB>` · `key <id|name> <#RRGGBB>` ·
 `brightness <0-100>` · `off` · `on` · `effect <static|breathing|wave|…> [--tempo N] [--color2 #..]` ·
 `restore-awcc` · `import-awcc` · `mode awcc|custom`. Each change saves the same settings the app uses.
@@ -98,8 +98,11 @@ and with it off stops it.
 never changed; `reactive.on` is not needed): key presses read with Raw Input in that process, Ctrl+C or N seconds
 stops it and writes the static colours back. Refused (exit 2) unless the mode is custom, the effect static and
 the keyboard lit. `--dry-run` simulates typing (8 keys a second for 60 % of the time, then idle) on a fake
-keyboard and prints the reports each second; it runs anywhere and sends nothing. Linux without `--dry-run`:
-exit 2.
+keyboard and prints the reports each second; it runs anywhere and sends nothing. On Linux the same commands
+write through `/dev/hidrawN` (the udev rule in `packaging/linux/` gives the signed-in user the two devices) and
+read key presses from the input devices, read-only and never grabbed (the `input` group); there is no AWCC, so
+`restore-awcc` only sets the mode back to awcc (nothing written) and `import-awcc` is refused. See
+[linux-parity.md](linux-parity.md).
 
 ## Behaviour
 - Every report passes `alienfx::allowed`; `is_memory_write` reports are never sent by this feature.
@@ -121,12 +124,16 @@ Asked for by the owner, 2026-11-26: brighter by day, dimmer at night, following 
 season and region.
 - Settings: `{ on, day, night, place, lat, lon }`; off by default; `day` 100 %, `night` 25 % (0 turns the
   keyboard off after dusk); `place` is `auto`, a city from `CITIES`, or `custom` with `lat`/`lon`.
-- Where: `auto` takes Windows' time zone id (`GetDynamicTimeZoneInformation`) and its city from a table of every
-  Windows zone (the `UTC±n` zones have none: the longitude is then estimated from the clock's offset and the page
-  asks for a city). The region setting is not used: on the owner's laptop it says Canada while the clock is Dhaka.
-  No location service, nothing online.
+- Where: `auto` takes the time zone (Windows: `GetDynamicTimeZoneInformation`; Linux: the IANA zone behind
+  `/etc/localtime`) and its city from `CITIES`, one list for both systems: every Windows zone's own city with its
+  Windows id and IANA zone, then about 60 more of the world's cities, both hemispheres, and the far north and south
+  (Reykjavík, Tromsø, Longyearbyen, Utqiaġvik, Norilsk, Ushuaia, McMurdo). A Linux zone not in the list takes its
+  city from the tz database's `zone1970.tab`; the `UTC±n` zones have none, so the longitude is estimated from the
+  clock's offset and the page asks for a city. The region setting is not used: it is often where the laptop was
+  bought, not where it is. No location service, nothing online.
 - When: the sun's height from NOAA's solar equations; checked against published sunrise and sunset for London
-  (both solstices) and Dhaka to within 3 minutes, and the polar night and midnight sun at Tromsø.
+  (both solstices) and Singapore to within 3 minutes; every city survives both solstices, and the polar night and
+  midnight sun hold at Tromsø, Longyearbyen and McMurdo.
 - How bright: `night` below -6° (civil dusk to civil dawn), `day` from +6°, smoothstep between: about an hour
   each way in the tropics, longer further from the equator.
 - The level is `PowerState::daylight`; `level()` uses it in place of `keyboard.brightness` while day and night is
