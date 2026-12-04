@@ -2,12 +2,14 @@
 //   node site/build.mjs
 // page.dc.html is copied unchanged from the design canvas; this turns it into a plain static page that runs
 // on GitHub Pages: React 18.3.1 from site/vendor/ (the npm release's UMD files), site/dc-lite.js for the
-// template, the screenshots from site/shots/ as WebP at three widths. Writes index.html and app.js.
+// template, the screenshots from site/shots/ as WebP at three widths. Writes index.html, app.js and live/ (the
+// real app UI on demo data, shown in the tour).
 //
 // Fast by design: every script is deferred and served from the same host, the fonts don't block the first
 // paint, the hero screenshot is preloaded, every image has its size (no layout shift), and all the tour's
 // screenshots load up front so switching tabs shows the next one at once.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,6 +58,17 @@ if (template.includes('</template>')) throw new Error('the template must not con
 const props = {};
 for (const [k, v] of Object.entries(JSON.parse(propsJson))) if (!k.startsWith('$') && 'default' in v) props[k] = v.default;
 
+// The tour's live app: the real UI (app/ui) on its demo data, built into site/live/. Needs app/node_modules
+// (`npm ci` in app/); without it the tour keeps its screenshots.
+let live = false;
+if (existsSync(join(here, '..', 'app', 'node_modules', 'vite'))) {
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--base', './', '--outDir', '../../site/live', '--emptyOutDir', '--logLevel', 'warn'],
+    { cwd: join(here, '..', 'app'), stdio: 'inherit' });
+  live = true;
+} else {
+  console.warn('app/node_modules is missing: the tour shows screenshots only (run npm ci in app/ for the live app)');
+}
+
 const SITE = 'https://fauzulkc.github.io/open-alienware-command-center/';
 const description = 'An open-source replacement for Alienware Command Center: fans, modes, per-key lighting and readings in one small Rust app, on Windows and Linux.';
 
@@ -72,6 +85,7 @@ const html = `<!doctype html>
 <title>Alien Cockpit OSS</title>
 <meta name="description" content="${description}">
 <meta name="theme-color" content="#1a1a18">
+${live ? '<meta name="aco-live" content="live/">' : ''}
 <link rel="canonical" href="${SITE}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Alien Cockpit OSS">

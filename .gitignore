@@ -8,3 +8,4 @@ app/src-tauri/gen/
 dist-linux/
 site/index.html
 site/app.js
+site/live/

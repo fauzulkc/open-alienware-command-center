@@ -47,6 +47,30 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const hist = useRef<Point[]>([]);
   const mainRef = useRef<HTMLElement>(null);
+  const paused = useRef(false);
+  // On the project's site this UI runs on demo data inside the tour (site/live/). The site's tabs pick the page
+  // or open Find anything, the site pauses the polling while the tour is off screen, and the UI tells the site
+  // which page it shows. Only the site's own origin is listened to; nothing of this runs in the app.
+  const embedded = !api.inApp && typeof window !== 'undefined' && window.parent !== window;
+  useEffect(() => {
+    if (!embedded) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || typeof e.data !== 'object' || e.data == null) return;
+      if (e.data.type === 'aco-pause') paused.current = !!e.data.paused;
+      if (e.data.type !== 'aco-page') return;
+      if (e.data.page === 'Find') { setFinding(true); return; }
+      if ((PAGES as readonly string[]).includes(e.data.page)) { setFinding(false); setPage(e.data.page as Page); }
+    };
+    window.addEventListener('message', onMessage);
+    window.parent.postMessage({ type: 'aco-ready' }, window.location.origin);
+    return () => window.removeEventListener('message', onMessage);
+  }, [embedded]);
+  const told = useRef(false); // the first page isn't sent: the site says which page to open
+  useEffect(() => {
+    if (!embedded) return;
+    if (!told.current) { told.current = true; return; }
+    window.parent.postMessage({ type: 'aco-page', page: finding ? 'Find' : page }, window.location.origin);
+  }, [embedded, page, finding]);
   // A page opens at its top, not where the last one was scrolled to.
   useEffect(() => { mainRef.current?.scrollTo(0, 0); }, [page]);
 
@@ -56,7 +80,7 @@ export default function App() {
     let busy = false;
     // Once a second, only while the window is shown, one poll at a time, and only the new chart points.
     const tick = async () => {
-      if (busy || document.hidden) return;
+      if (busy || document.hidden || paused.current) return;
       busy = true;
       try {
         const last = hist.current[hist.current.length - 1]?.t;

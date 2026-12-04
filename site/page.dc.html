@@ -140,7 +140,7 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 </sc-for>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start">
-<figure style="flex: 999 1 640px; min-width: 0; margin: 0; border-radius: 16px; overflow: hidden; border: 1px solid oklch(0.96 0.003 80 / 0.14); box-shadow: 0 30px 80px -30px oklch(0 0 0 / 0.8); background: oklch(0.12 0.004 80); display: grid">
+<figure style="flex: 999 1 640px; min-width: 0; margin: 0; border-radius: 16px; overflow: hidden; border: 1px solid oklch(0.96 0.003 80 / 0.14); box-shadow: 0 30px 80px -30px oklch(0 0 0 / 0.8); background: oklch(0.12 0.004 80); display: grid; position: relative">
 <img src="/_blob/8cb220441789eab3421b5eeb96cd91f9" alt="Cockpit page" aria-hidden="{{tourHide.cockpit}}" style="grid-area: 1 / 1; display: block; width: 100%; height: auto; opacity: {{tourOp.cockpit}}">
 <img src="/_blob/80958e4b2c1dc5f1f78e72c043c5a831" alt="Thermals page: six thermal modes, fan boost, the emergency rule and the boost key" aria-hidden="{{tourHide.thermals}}" style="grid-area: 1 / 1; display: block; width: 100%; height: auto; opacity: {{tourOp.thermals}}">
 <img src="/_blob/4ac158d27471d94a5890c3cb924595d5" alt="Power page: every core's clock, the GPU's clocks, and where the power goes" aria-hidden="{{tourHide.power}}" style="grid-area: 1 / 1; display: block; width: 100%; height: auto; opacity: {{tourOp.power}}">
@@ -148,6 +148,7 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 <img src="/_blob/8d6c285d65cfecea8d3b32ac43c466c9" alt="Timeline page: temperature, power and load, and earlier days from the log" aria-hidden="{{tourHide.timeline}}" style="grid-area: 1 / 1; display: block; width: 100%; height: auto; opacity: {{tourOp.timeline}}">
 <img src="/_blob/d2d31ca2af1b952490e8440a6e837782" alt="Health page: battery wear, crashes, Dell services and disks" aria-hidden="{{tourHide.health}}" style="grid-area: 1 / 1; display: block; width: 100%; height: auto; opacity: {{tourOp.health}}">
 <img src="/_blob/01329630d0e6ba5018088e058e99b12e" alt="Find anything: typing fan offers fan boost, the custom curve and the emergency temperature" aria-hidden="{{tourHide.find}}" style="grid-area: 1 / 1; display: block; width: 100%; height: auto; opacity: {{tourOp.find}}">
+<iframe id="aco-live" title="Alien Cockpit running live on demo data: hover the charts, click anything" style="position: absolute; left: 0; top: 0; width: 1200px; height: 750px; border: 0; transform-origin: 0 0; opacity: 0; pointer-events: none; transition: opacity .25s ease; background: oklch(0.12 0.004 80)"></iframe>
 </figure>
 <div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
 <h3 style="margin: 0; font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 30px; line-height: 1.1; letter-spacing: -0.025em">{{shot.title}}</h3>
@@ -155,6 +156,7 @@ button:focus-visible,a:focus-visible{outline:2px solid oklch(0.96 0.003 80 / 0.6
 <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: oklch(0.8 0.004 80); font-size: 15px">
 <sc-for list="{{shot.points}}" as="pt" hint-placeholder-count="3"><li>{{pt}}</li></sc-for>
 </ul>
+<sc-if value="{{live}}"><p style="margin: 0; display: flex; align-items: center; gap: 8px; font-family: 'Geist Mono', monospace; font-size: 12px; color: oklch(0.78 0.004 80)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{accent}}; box-shadow: 0 0 0 4px oklch(0.82 0.11 170 / 0.18)"></span>Live: the real app on demo data. Hover the charts, switch a mode.</p></sc-if>
 </div>
 </div>
 </section>
@@ -595,11 +597,54 @@ class Component extends DCLogic {
       ids.forEach(function (id) { var el = document.getElementById(id); if (el) { self._io.observe(el); found += 1; } });
     }
     s.everywhere = found === 0;
+    this.liveInit();
     // The model steps once a second.
     var loop = function (now) { self._raf = requestAnimationFrame(loop); self.frame(now); };
     this._raf = requestAnimationFrame(loop);
   }
-  componentWillUnmount() { clearInterval(this._timer); cancelAnimationFrame(this._raf); if (this._io) this._io.disconnect(); }
+  componentWillUnmount() {
+    clearInterval(this._timer); cancelAnimationFrame(this._raf); if (this._io) this._io.disconnect();
+    if (this._ro) this._ro.disconnect(); if (this._lio) this._lio.disconnect(); if (this._onMsg) window.removeEventListener('message', this._onMsg);
+  }
+  // ---- The tour shows the real app (app/ui, built on demo data into site/live/ by site/build.mjs) over the
+  // screenshots: loaded as the tour comes near, on screens with a mouse only (phones keep the screenshots), drawn
+  // at the app's own 1200 x 750 and scaled to fit. The tabs pick its page; its own tabs pick ours.
+  liveInit() {
+    var self = this, el = document.getElementById('aco-live'), meta = document.querySelector('meta[name="aco-live"]');
+    var src = meta && meta.getAttribute('content');
+    if (!el || !src || !window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine) and (min-width: 721px)').matches) return;
+    var KEYS = { Cockpit: 'cockpit', Thermals: 'thermals', Power: 'power', Lighting: 'lighting', Timeline: 'timeline', Health: 'health', Find: 'find' };
+    var box = el.parentNode, fit = function () { el.style.transform = 'scale(' + (box.clientWidth / 1200) + ')'; };
+    fit();
+    if (window.ResizeObserver) { this._ro = new ResizeObserver(fit); this._ro.observe(box); }
+    this._onMsg = function (e) {
+      if (e.origin !== window.location.origin || e.source !== el.contentWindow || !e.data) return;
+      if (e.data.type === 'aco-ready') {
+        self._liveOn = true;
+        self.livePage(self.ui('shot', 'cockpit'));
+        if (self._near === false) self.livePost({ type: 'aco-pause', paused: true });
+        el.style.opacity = '1'; el.style.pointerEvents = 'auto';
+        self.setState({ live: true });
+      } else if (e.data.type === 'aco-page' && KEYS[e.data.page] && KEYS[e.data.page] !== self.ui('shot', 'cockpit')) {
+        self.setState({ shot: KEYS[e.data.page] });
+      }
+    };
+    window.addEventListener('message', this._onMsg);
+    var tour = document.getElementById('tour');
+    if (!window.IntersectionObserver || !tour) { el.setAttribute('src', src); return; }
+    this._lio = new IntersectionObserver(function (es) {
+      var near = es[es.length - 1].isIntersecting;
+      self._near = near;
+      if (near && !el.getAttribute('src')) el.setAttribute('src', src);
+      self.livePost({ type: 'aco-pause', paused: !near });
+    }, { rootMargin: '600px 0px' });
+    this._lio.observe(tour);
+  }
+  livePost(msg) { var el = document.getElementById('aco-live'); if (this._liveOn && el && el.contentWindow) el.contentWindow.postMessage(msg, window.location.origin); }
+  livePage(key) {
+    var PAGES = { cockpit: 'Cockpit', thermals: 'Thermals', power: 'Power', lighting: 'Lighting', timeline: 'Timeline', health: 'Health', find: 'Find' };
+    this.livePost({ type: 'aco-page', page: PAGES[key] });
+  }
   seen(id) { var s = this.sim(); return s.everywhere || !!s.vis[id]; }
   frame(now) {
     var s = this.sim(), f = (now - s.pollAt) / 1000;
@@ -699,7 +744,7 @@ class Component extends DCLogic {
       find: { title: 'Find anything', text: 'Ctrl K. Every action and setting in one box.', points: ['Type "boost 50" and press Enter.', 'Jump to any setting.', 'Every change read back.'] }
     };
     var TABS = [['cockpit', 'Cockpit'], ['thermals', 'Thermals'], ['power', 'Power'], ['lighting', 'Lighting'], ['timeline', 'Timeline'], ['health', 'Health'], ['find', 'Find anything']];
-    var tabs = TABS.map(function (x) { var on = shotKey === x[0]; return { label: x[1], on: on ? 'true' : 'false', bg: on ? 'oklch(0.96 0.003 80)' : 'transparent', fg: on ? 'oklch(0.15 0.004 80)' : 'oklch(0.8 0.004 80)', pick: function () { self.setState({ shot: x[0] }); } }; });
+    var tabs = TABS.map(function (x) { var on = shotKey === x[0]; return { label: x[1], on: on ? 'true' : 'false', bg: on ? 'oklch(0.96 0.003 80)' : 'transparent', fg: on ? 'oklch(0.15 0.004 80)' : 'oklch(0.8 0.004 80)', pick: function () { self.setState({ shot: x[0] }); self.livePage(x[0]); } }; });
     var tourOp = {}, tourHide = {}; TABS.forEach(function (x) { var on = shotKey === x[0]; tourOp[x[0]] = on ? 1 : 0; tourHide[x[0]] = on ? 'false' : 'true'; });
 
     // Lighting
@@ -794,7 +839,7 @@ class Component extends DCLogic {
     return {
       accent: accent,
       beat: (Math.round(t * 10) % 10) < 3 ? 1 : 0.35,
-      tabs: tabs, tourOp: tourOp, tourHide: tourHide, shot: SHOTS[shotKey],
+      tabs: tabs, tourOp: tourOp, tourHide: tourHide, shot: SHOTS[shotKey], live: this.ui('live', false),
       fx: fxList, fxNow: FX[fxKey], rows: rows,
       sunOn: sunActive, sunOnText: sunActive ? 'true' : 'false',
       sunTrack: sunActive ? accent : 'oklch(0.32 0.005 80)', sunKnob: sunActive ? '18px' : '2px',
