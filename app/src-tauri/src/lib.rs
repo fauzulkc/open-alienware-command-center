@@ -23,6 +23,7 @@ use cockpit_core::daylight::{self, DaylightSettings};
 use cockpit_core::lightctl::{self, LightAction, LightingSettings, LightingStatus, Mode, PowerEvent};
 #[cfg(windows)]
 use cockpit_core::lighting;
+use cockpit_core::startmode;
 use cockpit_core::{emergency_step, games, hottest, log, record_switch, Modes, Raised, EMERGENCY_HOLD};
 pub use cockpit_core::{Effects, Settings, PROFILES};
 
@@ -147,16 +148,18 @@ async fn health(app: State<'_, App>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn drift() -> Result<Value, String> {
+async fn drift(app: State<'_, App>) -> Result<Value, String> {
+    let autostart = app.settings.lock().unwrap().autostart;
     if cfg!(not(windows)) {
         return Ok(json!({ "ok": true, "drift": [], "note": "Dell's services are Windows programs; there are none on this system, so there is nothing to check." }));
     }
-    tauri::async_runtime::spawn_blocking(|| {
+    tauri::async_runtime::spawn_blocking(move || {
         use wiregent_hw::drift::{check, Rules};
+        let rules = Rules::builtin().for_autostart(autostart);
         #[cfg(windows)]
-        let d = check(&Rules::builtin(), &wiregent_hw::drift::live());
+        let d = check(&rules, &wiregent_hw::drift::live());
         #[cfg(not(windows))]
-        let d = check(&Rules::builtin(), &[]);
+        let d = check(&rules, &[]);
         json!({ "ok": d.iter().all(|x| x.severity == "info"), "drift": d })
     })
     .await
@@ -343,11 +346,98 @@ pub fn switch_mode(modes: &Mutex<Modes>, readings: &source::Shared, profile: u8)
     Ok(change)
 }
 
+/// A mode the person chose (a button or the boost key): switched, and remembered for the next sign-in.
+fn choose_mode(modes: &Mutex<Modes>, readings: &source::Shared, profile: u8) -> Result<Value, String> {
+    modes.lock().unwrap().chosen += 1;
+    let change = switch_mode(modes, readings, profile)?;
+    if change["confirmed"] == true {
+        if let Err(e) = startmode::remember(&startmode::default_path(), profile) {
+            eprintln!("the mode isn't remembered for the next sign-in: {e}");
+        }
+    }
+    Ok(change)
+}
+
+/// Sets a mode for the person, at sign-in or after sleep, trying again while the firmware isn't ready yet or
+/// doesn't confirm it. Stops when the person has chosen one since `chosen` was read, or `wanted` says no.
+fn restore_mode(modes: &Mutex<Modes>, chosen: u32, wanted: impl Fn() -> Option<u8>, mut switch: impl FnMut(u8) -> Result<Value, String>, wait: impl Fn()) -> Result<(), String> {
+    let mut last = Ok(());
+    for i in 0..4 {
+        if i > 0 {
+            wait();
+        }
+        let Some(mode) = wanted().filter(|_| modes.lock().unwrap().chosen == chosen) else { return Ok(()) };
+        // The mode G-Mode was entered from stays as it was: this isn't the person's switch.
+        let previous = modes.lock().unwrap().previous;
+        let r = switch(mode);
+        modes.lock().unwrap().previous = previous;
+        last = match r {
+            Ok(c) if c["confirmed"] == true => return Ok(()),
+            Ok(_) => Err("the firmware didn't confirm it".into()),
+            Err(e) => Err(e),
+        };
+    }
+    last
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+const RESTORE_RETRY: Duration = Duration::from_secs(5);
+
+/// Sign-in: the mode from Settings, once the firmware answers (see `cockpit_core::startmode`).
+#[cfg(any(windows, target_os = "linux"))]
+fn mode_at_sign_in(app: &App, chosen: u32) {
+    let wanted = || {
+        let (setting, default) = {
+            let s = app.settings.lock().unwrap();
+            (s.start_mode.clone(), wiregent_hw::control::parse_profile(&s.default_profile).unwrap_or(0xA0))
+        };
+        startmode::at_sign_in(&setting, startmode::last(&startmode::default_path()), default, boostkey::awcc_running())
+    };
+    if let Err(e) = restore_mode(&app.modes, chosen, wanted, |m| switch_mode(&app.modes, &app.readings, m), || std::thread::sleep(RESTORE_RETRY)) {
+        eprintln!("the mode at sign-in wasn't set: {e}");
+    }
+}
+
+/// Sleep notes the mode; waking puts it back when the firmware came up in another (AWCC did this).
+#[cfg(any(windows, target_os = "linux"))]
+fn mode_power_event(handle: &AppHandle, ev: PowerEvent) {
+    let app = handle.state::<App>();
+    match ev {
+        PowerEvent::Suspend => {
+            let now = {
+                let st = app.readings.lock().unwrap();
+                let live = st.source.is_some_and(|s| s != source::Source::Demo);
+                st.snapshot.as_ref().filter(|_| live).and_then(|s| s["profile"].as_u64()).map(|p| p as u8)
+            };
+            app.modes.lock().unwrap().asleep_in = now;
+        }
+        PowerEvent::Resume => {
+            let (asleep_in, chosen) = {
+                let mut m = app.modes.lock().unwrap();
+                (m.asleep_in.take(), m.chosen)
+            };
+            if asleep_in.is_none() {
+                return;
+            }
+            let h = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(lightctl::RESUME_DELAY_MS));
+                let app = h.state::<App>();
+                let wanted = || startmode::after_wake(asleep_in, boostkey::awcc_running());
+                if let Err(e) = restore_mode(&app.modes, chosen, wanted, |m| switch_mode(&app.modes, &app.readings, m), || std::thread::sleep(RESTORE_RETRY)) {
+                    eprintln!("the mode wasn't put back after sleep: {e}");
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
 #[tauri::command]
 async fn set_mode(app: State<'_, App>, profile: String) -> Result<Value, String> {
     let p = wiregent_hw::control::parse_profile(&profile).ok_or_else(|| format!("'{profile}' isn't a mode id"))?;
     let (modes, readings) = (app.modes.clone(), app.readings.clone());
-    tauri::async_runtime::spawn_blocking(move || switch_mode(&modes, &readings, p)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || choose_mode(&modes, &readings, p)).await.map_err(|e| e.to_string())?
 }
 
 /// Raises (or resets) one fan's boost, through the service or directly (as with modes). Held back while the
@@ -553,18 +643,28 @@ fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// tauri.conf.json's identifier: the single-instance window is named after it (a test keeps them equal).
+#[cfg_attr(not(windows), allow(dead_code))]
+const IDENTIFIER: &str = "oss.aliencockpit.app";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
     webview::configure();
     let settings = Settings::load();
     let args: Vec<String> = std::env::args().collect();
+    // `--quit` is for the running copy (the single-instance plugin hands it over below); alone, it does nothing.
+    let quit = autostart::asked_to_quit(&args);
+    #[cfg(windows)]
+    if quit && !autostart::running(IDENTIFIER) {
+        return;
+    }
     let restarted = elevate::after_pid(&args);
     if let Some(pid) = restarted {
         elevate::wait_for(pid, 10);
     }
     #[cfg(windows)]
-    if elevate::should_ask(settings.live_admin, elevate::is_elevated(), wiregent_hw::client::service_present(), restarted.is_some()) && elevate::relaunch().is_ok() {
+    if !quit && elevate::should_ask(settings.live_admin, elevate::is_elevated(), wiregent_hw::client::service_present(), restarted.is_some()) && elevate::relaunch().is_ok() {
         return;
     }
     let readings: source::Shared = Arc::new(Mutex::new(source::State::default()));
@@ -577,17 +677,38 @@ pub fn run() {
     let live_keys = Arc::new(live_keys);
     let mut live_rx = Some(live_rx);
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if autostart::asked_to_quit(&args) {
+                app.exit(0);
+            } else {
+                show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_notification::init())
         .on_window_event(visibility::on_event)
         .manage(App { readings: readings.clone(), modes: Arc::new(Mutex::new(Modes::default())), demo: demo.clone(), settings: Mutex::new(settings), health: Mutex::new(None), status_item: Mutex::new(None), light: Default::default(), keyboard_found: Default::default(), #[cfg(any(windows, target_os = "linux"))] clocks: Default::default() })
         .invoke_handler(tauri::generate_handler![status, history, clocks, health, drift, lighting, lighting_status, lighting_set, lighting_preview_key, lighting_restore_awcc, lighting_import_awcc, daylight_today, game_library, settings_get, settings_set, controls, set_mode, set_fan_boost, log_days, log_read, log_cleanup, open_alienware_update, restart_elevated])
         .setup(move |app| {
+            if quit {
+                // The running copy went away between the check above and here: nothing left to ask.
+                app.handle().exit(0);
+                return Ok(());
+            }
+            // The sign-in task follows the installed copy (its old program may be gone).
+            #[cfg(windows)]
+            let autostart_on = app.state::<App>().settings.lock().unwrap().autostart;
+            #[cfg(windows)]
+            std::thread::spawn(move || match autostart::refresh(autostart_on) {
+                Ok(true) => eprintln!("the sign-in task starts this copy now"),
+                Ok(false) => {}
+                Err(e) => eprintln!("the sign-in task wasn't updated: {e}"),
+            });
+            let at_sign_in = autostart::started_at_sign_in(&args);
             if let Err(e) = install_tray(app.handle()) {
                 eprintln!("tray icon unavailable: {e}");
             }
             // Started by the sign-in task: tray only. Closing the window frees its web view; the tray reopens it.
-            if autostart::started_at_sign_in(&args) {
+            if at_sign_in {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.close();
                 }
@@ -595,7 +716,7 @@ pub fn run() {
             // Linux makes the window here (its config says `create: false`), so a sign-in start never starts
             // WebKit's processes at all (closing a window leaves its network process running).
             #[cfg(target_os = "linux")]
-            if !autostart::started_at_sign_in(&args) {
+            if !at_sign_in {
                 show_main(app.handle());
             }
             let handle = app.handle().clone();
@@ -620,6 +741,10 @@ pub fn run() {
                             std::thread::spawn(move || {
                                 if let Some(text) = recover_raised(&modes) {
                                     let _ = h3.notification().builder().title("Alien Cockpit OSS").body(&text).show();
+                                }
+                                #[cfg(any(windows, target_os = "linux"))]
+                                if at_sign_in {
+                                    mode_at_sign_in(&h3.state::<App>(), 0);
                                 }
                             });
                         }
@@ -666,7 +791,7 @@ pub fn run() {
                             let target = boostkey::key_target(&behaviour, current, app.modes.lock().unwrap().previous, default);
                             let (modes, readings, h2) = (app.modes.clone(), app.readings.clone(), h.clone());
                             std::thread::spawn(move || {
-                                let text = match switch_mode(&modes, &readings, target) {
+                                let text = match choose_mode(&modes, &readings, target) {
                                     Ok(c) => format!("{} (boost key)", c["after"].as_str().unwrap_or("Mode changed")),
                                     Err(e) => format!("Boost key: {e}"),
                                 };
@@ -721,7 +846,10 @@ pub fn run() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     let h = handle.clone();
-                    if let Err(e) = lights::win::listen(move |ev| lighting_power_event(&h, ev)) {
+                    if let Err(e) = lights::win::listen(move |ev| {
+                        mode_power_event(&h, ev);
+                        lighting_power_event(&h, ev);
+                    }) {
                         eprintln!("power notifications unavailable: {e:#}");
                     }
                 });
@@ -738,6 +866,7 @@ pub fn run() {
                             if ev == PowerEvent::Resume {
                                 platform::linux_resumed();
                             }
+                            mode_power_event(&handle, ev);
                             lighting_power_event(&handle, ev);
                         }
                         std::thread::sleep(Duration::from_secs(2));
@@ -813,6 +942,35 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--quit` finds the running copy by this name, and so does the installer.
+    #[test]
+    fn the_identifier_matches_everywhere() {
+        let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], IDENTIFIER);
+        assert!(include_str!("../../../packaging/windows/hooks.nsh").contains(&format!("\"{IDENTIFIER}-sic\" \"{IDENTIFIER}-siw\"")));
+    }
+
+    /// A mode set for the person is tried again until the firmware confirms it, keeps the mode G-Mode was entered
+    /// from, and gives way to a choice made meanwhile.
+    #[test]
+    fn a_restored_mode_retries_and_gives_way_to_a_choice() {
+        let modes = Mutex::new(Modes { previous: Some(0xA1), ..Default::default() });
+        let mut answers = vec![Ok(json!({ "confirmed": true })), Ok(json!({ "confirmed": false })), Err("not ready".to_string())];
+        let mut asked = 0;
+        let r = restore_mode(&modes, 0, || Some(0xAB), |m| { asked += 1; modes.lock().unwrap().previous = Some(m); answers.pop().unwrap() }, || ());
+        assert_eq!((r, asked), (Ok(()), 3));
+        assert_eq!(modes.lock().unwrap().previous, Some(0xA1));
+
+        let mut asked = 0;
+        let r = restore_mode(&modes, 0, || Some(0xA3), |_| { asked += 1; modes.lock().unwrap().chosen += 1; Err("busy".into()) }, || ());
+        assert_eq!((r, asked), (Ok(()), 1), "the person chose while it waited");
+
+        let mut asked = 0;
+        assert!(restore_mode(&modes, 1, || Some(0xA3), |_| { asked += 1; Err("no".into()) }, || ()).is_err());
+        assert_eq!(asked, 4, "gives up and says why");
+        assert_eq!(restore_mode(&modes, 1, || None, |_| panic!("nothing wanted"), || ()), Ok(()));
+    }
 
     /// The window's poll asks only for points it doesn't have yet.
     #[test]

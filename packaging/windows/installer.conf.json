@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Alien Cockpit OSS contributors",
+    "homepage": "https://fauzulkc.github.io/open-alienware-command-center/",
+    "shortDescription": "Temperatures, fans, thermal modes and keyboard lighting for the Alienware x17 R2",
+    "resources": { "../../target/release/cockpit.exe": "cockpit.exe" },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "../../packaging/windows/hooks.nsh"
+      }
+    }
+  }
+}

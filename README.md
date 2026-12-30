@@ -57,9 +57,12 @@ kernel's own `alienware-wmi` driver; see [Linux](#linux)).
 ## Download
 
 Ready-built files are on the [Releases](https://github.com/fauzulkc/open-alienware-command-center/releases)
-page: a Windows zip (the app and `cockpit.exe`, no installer), a `.deb`, an AppImage and the Linux
+page: a Windows installer and a zip (the app and `cockpit.exe`), a `.deb`, an AppImage and the Linux
 command line, with `SHA256SUMS.txt`. They are not code-signed, so Windows SmartScreen warns on first run
 (More info → Run anyway). Start at sign-in is a switch in Settings.
+
+To run it instead of Alienware Command Center, step by step and with a way back:
+[docs/replace-awcc.md](docs/replace-awcc.md).
 
 Releases are built by `.github/workflows/release.yml` when a version tag (`v0.1.0`, matching
 `app/src-tauri/tauri.conf.json`) is pushed; every test runs first.
@@ -75,6 +78,14 @@ cd app
 npm install
 npm run dev                         # UI only, with demo data, at http://localhost:5181
 npx tauri build --no-bundle         # release exe in target/release/alien-cockpit.exe
+```
+
+The Windows installer (NSIS, into Program Files) also carries `cockpit.exe`, so build that first:
+
+```
+cargo build --release -p cockpit-cli
+cd app
+npx tauri build --config ../packaging/windows/installer.conf.json   # target/release/bundle/nsis/
 ```
 
 Linux: the build image in `packaging/linux/` (Ubuntu 24.04 with Rust, Node and Tauri's libraries) builds the

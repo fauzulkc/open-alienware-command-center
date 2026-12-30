@@ -17,6 +17,9 @@ pub struct Settings {
     pub emergency_c: i32,
     /// The mode to return to when G-Mode is toggled off (AWCC's behaviour), as "0xA0".
     pub default_profile: String,
+    /// The mode set when the app starts at sign-in: "last" (the one last chosen), "keep" (leave it) or a mode
+    /// id. See [`crate::startmode`].
+    pub start_mode: String,
     /// "awcc" (toggle G-Mode like AWCC), "cycle" (step through modes).
     pub boost_key: String,
     /// Per fan id ("0x32"): curve points [°C, boost %] for the custom profile.
@@ -61,7 +64,7 @@ impl Default for Effects {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { demo: false, emergency_c: 98, default_profile: "0xA0".into(), boost_key: "awcc".into(), fan_curves: Default::default(), game_modes: Default::default(), notify: true, theme: "dark".into(), log: log::LogSettings::default(), effects: Effects::default(), live_admin: true, autostart: false, lighting: Default::default() }
+        Settings { demo: false, emergency_c: 98, default_profile: "0xA0".into(), start_mode: crate::startmode::LAST.into(), boost_key: "awcc".into(), fan_curves: Default::default(), game_modes: Default::default(), notify: true, theme: "dark".into(), log: log::LogSettings::default(), effects: Effects::default(), live_admin: true, autostart: false, lighting: Default::default() }
     }
 }
 
@@ -77,6 +80,9 @@ impl Settings {
         }
         if !PROFILES.contains(&self.default_profile.as_str()) || self.default_profile == "0xAB" {
             return Err("the default mode must be one of Quiet, Balanced, Performance, Full Speed or Battery Saver".into());
+        }
+        if !crate::startmode::valid(&self.start_mode) {
+            return Err("the mode at sign-in must be last, keep, or one of Quiet, Balanced, Performance, Full Speed or Battery Saver".into());
         }
         if !["awcc", "cycle"].contains(&self.boost_key.as_str()) {
             return Err("unknown boost-key behaviour".into());
@@ -182,6 +188,7 @@ mod tests {
         assert!(bad(&|s| s.emergency_c = 70));
         assert!(bad(&|s| s.default_profile = "0xAB".into()), "G-Mode isn't a resting mode");
         assert!(bad(&|s| s.default_profile = "0xA2".into()));
+        assert!(bad(&|s| s.start_mode = "0xAB".into()), "never start in G-Mode");
         assert!(bad(&|s| s.boost_key = "macro".into()));
         assert!(bad(&|s| { s.fan_curves.insert("0x32".into(), vec![[60, 20], [50, 40]]); }), "falling temperature");
         assert!(bad(&|s| { s.fan_curves.insert("0x32".into(), vec![[60, 20], [80, 140]]); }), "boost over 100 %");

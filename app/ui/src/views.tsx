@@ -292,7 +292,7 @@ export function Thermals({ status, history, controls, settings, save }: { status
         <LockedWhy reasons={controls?.modes.reasons ?? []} />
       </Section>
       <FanBoost controls={controls} status={status} history={history} />
-      <Section title="Emergency fans · boost key">
+      <Section title="Emergency fans · boost key · sign-in">
         {settings && (
           <>
             <label className="field"><span className="lbl">Emergency fans at {settings.emergencyC} °C</span><input type="range" min={85} max={98} value={settings.emergencyC} onChange={(e) => save({ ...settings, emergencyC: Number(e.target.value) })} /></label>
@@ -304,6 +304,10 @@ export function Thermals({ status, history, controls, settings, save }: { status
               <select value={settings.defaultProfile} onChange={(e) => save({ ...settings, defaultProfile: e.target.value })}>{['0xA3', '0xA0', '0xA1', '0xA4', '0xA5'].map((p) => <option key={p} value={p}>{PROFILE_NAMES[p]}</option>)}</select>
             </label>
             <p className="muted small">Presses within about 2 s are ignored, like AWCC. Alien Cockpit catches the key even when an admin window is in front.</p>
+            <label className="field"><span className="lbl">Mode when it starts at sign-in</span>
+              <select value={settings.startMode} onChange={(e) => save({ ...settings, startMode: e.target.value })}><option value="last">The one you last chose</option>{['0xA3', '0xA0', '0xA1', '0xA4', '0xA5'].map((p) => <option key={p} value={p}>{PROFILE_NAMES[p]}</option>)}<option value="keep">Leave it as it is</option></select>
+            </label>
+            <p className="muted small">After sleep the mode you had is put back. While Alienware Command Center runs, it sets the mode instead.</p>
           </>
         )}
       </Section>

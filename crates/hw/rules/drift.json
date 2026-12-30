@@ -7,7 +7,12 @@
       "severity": "high",
       "why": "Your rule: Automatic (Delayed Start). It starts the AWCC helpers (boost key, modes); Delayed keeps it out of the boot path.",
       "critical_if": ["Manual", "Disabled"],
-      "critical_why": "With DellTechHub on Manual or Disabled, the AWCC boost key and modes stop working after the next restart (seen 2026-10-14)."
+      "critical_why": "With DellTechHub on Manual or Disabled, the AWCC boost key and modes stop working after the next restart (seen 2026-10-14).",
+      "with_cockpit": {
+        "expect": ["Delayed", "Manual"],
+        "severity": "low",
+        "why": "Alien Cockpit starts at sign-in and does AWCC's work, so Dell TechHub may be on Manual. Avoid Disabled: Dell's installers fail when they can't start it. On Auto it slows the start of Windows."
+      }
     },
     {
       "service": "SupportAssistAgent",

@@ -24,7 +24,7 @@ export interface Drift { service: string; expected: string[]; actual: string; ru
 export interface LightGroup { leds: number[]; effect: number; brightness: number; colors: string[] }
 export interface LightDevice { device: string; preset: string; groups: LightGroup[]; power_states: string[] }
 export interface LogSettings { enabled: boolean; everyS: number; keepDays: number; maxMb: number }
-export interface Settings { demo: boolean; emergencyC: number; defaultProfile: string; boostKey: string; fanCurves: Record<string, [number, number][]>; gameModes: Record<string, string>; notify: boolean; theme: string; log: LogSettings; effects: Effects; liveAdmin: boolean; autostart?: boolean }
+export interface Settings { demo: boolean; emergencyC: number; defaultProfile: string; startMode: string; boostKey: string; fanCurves: Record<string, [number, number][]>; gameModes: Record<string, string>; notify: boolean; theme: string; log: LogSettings; effects: Effects; liveAdmin: boolean; autostart?: boolean }
 export interface Effects { motion: boolean; hover: boolean; press: boolean; largeText: boolean }
 export interface ControlState { enabled: boolean; reasons: string[]; route?: string | null; last?: ModeChange | null; notes?: string[]; boosted?: Record<string, number> }
 export interface BoostChange { fan: string; level: number; before: number | null; after: number | null; rpm_before: number | null; rpm_after: number | null; confirmed: boolean }
@@ -198,7 +198,7 @@ function demoSnap(): Snapshot {
   const p = demoHistory[demoHistory.length - 1];
   return { t_ms: p.t, sensors: [{ id: 1, name: 'CPU', celsius: p.cpu_c, stale: false }, { id: 6, name: 'GPU', celsius: p.gpu_c, stale: false }], fans: [{ id: 0x32, sensor: 1, rpm: p.fans[0], max_rpm: 4200 }, { id: 0x33, sensor: 6, rpm: p.fans[1], max_rpm: 4100 }, { id: 0x3b, sensor: 1, rpm: 0, max_rpm: 3000 }, { id: 0x3c, sensor: 6, rpm: p.fans[3], max_rpm: 3000 }], profile: demoProfile.id, profile_name: NAMES[demoProfile.id], alerts: [] };
 }
-let demoSettings: Settings = { demo: true, emergencyC: 98, defaultProfile: '0xA0', boostKey: 'awcc', fanCurves: {}, gameModes: {}, notify: true, theme: 'dark', log: { enabled: true, everyS: 30, keepDays: 14, maxMb: 200 }, liveAdmin: true, autostart: false, effects: { motion: false, hover: true, press: true, largeText: true } };
+let demoSettings: Settings = { demo: true, emergencyC: 98, defaultProfile: '0xA0', startMode: 'last', boostKey: 'awcc', fanCurves: {}, gameModes: {}, notify: true, theme: 'dark', log: { enabled: true, everyS: 30, keepDays: 14, maxMb: 200 }, liveAdmin: true, autostart: false, effects: { motion: false, hover: true, press: true, largeText: true } };
 const demoBoost: Record<string, number> = {};
 let demoLast: ModeChange | null = null;
 /** CPU and GPU clocks now (the `clocks` command; like CPU-Z and GPU-Z). */

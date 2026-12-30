@@ -11,7 +11,7 @@
 //! - [`reactive`]: the reactive glow: keys warm up as they are pressed (model, delta frames, the runner).
 //! - [`keyinput`]: key-downs to LED ids (pure) and the read-only Raw Input listener (Windows).
 //! - [`boostkey`]: what a press of the boost key does with the current settings.
-//! - [`autostart`]: the sign-in task's arguments.
+//! - [`autostart`]: the sign-in task; [`startmode`]: the thermal mode at sign-in and after sleep.
 //! - [`readout`]: alert texts, fan zone names, percent of max.
 //!
 //! The hardware itself is behind `wiregent_hw::machine::Machine`.
@@ -35,6 +35,7 @@ pub mod reactive;
 pub mod readout;
 pub mod screenmirror;
 pub mod settings;
+pub mod startmode;
 pub mod wayland;
 #[cfg(target_os = "linux")]
 pub mod x11;

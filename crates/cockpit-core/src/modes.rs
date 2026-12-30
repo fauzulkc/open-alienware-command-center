@@ -17,6 +17,10 @@ pub struct Modes {
     pub started: Option<Instant>,
     /// Fans this app raised, and to what (so it can put them back when it quits).
     pub boosted: BTreeMap<u8, u8>,
+    /// The mode when the laptop went to sleep, until waking puts it back.
+    pub asleep_in: Option<u8>,
+    /// How many modes the person chose since the start: a mode being set for them (sign-in, waking) gives way.
+    pub chosen: u32,
     /// The emergency rule, in direct mode (the hardware service runs its own).
     pub emergency: Option<EmergencyRule>,
 }

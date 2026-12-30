@@ -55,11 +55,12 @@ jobs:
           npm test
       - name: Rust tests
         run: cargo test --workspace
-      - name: App
-        working-directory: app
-        run: npx tauri build --no-bundle
+      # First: the installer carries it.
       - name: Command line
         run: cargo build --release -p cockpit-cli
+      - name: App and installer
+        working-directory: app
+        run: npx tauri build --config ../packaging/windows/installer.conf.json
       - name: Package
         shell: pwsh
         run: |
@@ -67,6 +68,9 @@ jobs:
           New-Item -ItemType Directory -Force $dir, dist | Out-Null
           Copy-Item target/release/alien-cockpit.exe, target/release/cockpit.exe, LICENSE, README.md $dir
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/$dir.zip" -Force
+          $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "expected one installer, found $($setup.Count)" }
+          Copy-Item $setup[0] "dist/$dir-setup.exe"
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
         with:

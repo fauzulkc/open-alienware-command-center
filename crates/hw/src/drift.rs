@@ -15,6 +15,16 @@ pub struct Rule {
     pub critical_if: Vec<String>,
     #[serde(default)]
     pub critical_why: Option<String>,
+    /// The rule once Alien Cockpit starts at sign-in and does AWCC's work itself (docs/replace-awcc.md).
+    #[serde(default)]
+    pub with_cockpit: Option<WithCockpit>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct WithCockpit {
+    pub expect: Vec<String>,
+    pub severity: String,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -30,6 +40,23 @@ impl Rules {
     /// The rules shipped with the plugin.
     pub fn builtin() -> Self {
         Self::parse(include_str!("../rules/drift.json")).expect("shipped drift rules parse")
+    }
+
+    /// The rules for how the person runs the app: when it starts at sign-in it sets the modes, hears the boost
+    /// key and lights the keyboard, so AWCC's host service may be off.
+    pub fn for_autostart(self, autostart: bool) -> Self {
+        if !autostart {
+            return self;
+        }
+        let swap = |mut r: Rule| {
+            if let Some(w) = r.with_cockpit.take() {
+                (r.expect, r.severity, r.why) = (w.expect, w.severity, w.why);
+                r.critical_if.clear();
+                r.critical_why = None;
+            }
+            r
+        };
+        Rules { rules: self.rules.into_iter().map(swap).collect() }
     }
 }
 
@@ -163,6 +190,20 @@ mod tests {
         assert!(d[0].why.contains("boost key"));
         assert_eq!(d[1].service, "SupportAssistAgent");
         assert_eq!(d.last().unwrap().actual, "not installed", "Remediation missing is info, last");
+    }
+
+    /// With Alien Cockpit starting at sign-in, TechHub on Manual is the person's switch-over, not a fault.
+    #[test]
+    fn techhub_may_be_off_once_alien_cockpit_starts_at_sign_in() {
+        let live = |s: &str| vec![svc("DellTechHub", s), svc("SupportAssistAgent", "Delayed"), svc("DellClientManagementService", "Delayed"), svc("Alienware SupportAssist Remediation", "Manual")];
+        let rules = || Rules::builtin().for_autostart(true);
+        assert!(check(&rules(), &live("Manual")).is_empty());
+        assert!(check(&rules(), &live("Delayed")).is_empty(), "AWCC still there is fine too");
+        let d = check(&rules(), &live("Disabled"));
+        assert_eq!((d.len(), d[0].severity.as_str()), (1, "low"));
+        assert!(d[0].why.contains("Manual"), "{}", d[0].why);
+        assert_eq!(check(&Rules::builtin().for_autostart(false), &live("Manual"))[0].severity, "critical", "without it, still critical");
+        assert_eq!(check(&rules(), &[svc("DellTechHub", "Manual"), svc("SupportAssistAgent", "Auto")])[0].service, "SupportAssistAgent", "the other rules stay");
     }
 
     #[test]

@@ -479,6 +479,10 @@ impl Ctx<'_> {
         self.config_dir.as_ref().map(|d| d.join("settings.json")).unwrap_or_else(Settings::default_path)
     }
 
+    fn chosen_mode_path(&self) -> PathBuf {
+        self.config_dir.as_ref().map(|d| d.join("mode.json")).unwrap_or_else(cockpit_core::startmode::default_path)
+    }
+
     fn log_dir(&self) -> PathBuf {
         self.config_dir.as_ref().map(|d| d.join("logs")).unwrap_or_else(log::dir)
     }
@@ -725,6 +729,8 @@ fn set_mode(ctx: &mut Ctx, arg: &str) -> R {
     v["id"] = Value::String(hex(p));
     ctx.emit(v, &t)?;
     if c.confirmed {
+        // The app sets it again at the next sign-in, as when the mode is chosen there.
+        let _ = cockpit_core::startmode::remember(&ctx.chosen_mode_path(), p);
         Ok(())
     } else {
         Err(Fail::Quiet(ERROR))
@@ -964,7 +970,8 @@ fn clocks(_ctx: &mut Ctx, _gpu: bool, _count: u32) -> R {
 #[cfg(windows)]
 fn drift(ctx: &mut Ctx) -> R {
     use wiregent_hw::drift::{check, live, Rules};
-    let d = check(&Rules::builtin(), &live());
+    let autostart = Settings::load_from(&ctx.settings_path()).autostart;
+    let d = check(&Rules::builtin().for_autostart(autostart), &live());
     let ok = d.iter().all(|x| x.severity == "info");
     let mut t = if ok { "Dell's services are as you set them.\n".to_string() } else { String::new() };
     for x in d.iter().filter(|x| x.severity != "info") {
